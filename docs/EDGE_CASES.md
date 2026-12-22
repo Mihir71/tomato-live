@@ -1,0 +1,50 @@
+# Edge cases
+
+A case is closed only when the last column names a passing test.
+
+| # | Part | Case | Expected | Test |
+|---|---|---|---|---|
+| 1 | 1 | No token, bad token, expired token | 401 in the standard error format | |
+| 2 | 1 | Valid token, wrong role | 403 | |
+| 3 | 1 | Customer reads another customer's order | Refused, no data leaked | |
+| 4 | 1 | Rider sends location or accepts as another rider | 403 | |
+| 5 | 1 | Eval endpoint with its flag off | 404 | |
+| 6 | 2 | Same idempotency key, same body, in parallel | One order, same response | |
+| 7 | 2 | Same key, different body | 422 | |
+| 8 | 2 | Missing key | 400 | |
+| 9 | 2 | Same key used by two customers | Two separate orders | |
+| 10 | 2 | Illegal or backward transition | 409, nothing changes | |
+| 11 | 2 | Cancel after pickup | 409 | |
+| 12 | 3 | Forged signature or changed body | 401 | |
+| 13 | 3 | Timestamp older than 5 minutes | 401 | |
+| 14 | 3 | Same event id twice, also in parallel | One effect | |
+| 15 | 3 | Amount differs from total | Rejected, order stays unpaid | |
+| 16 | 3 | Payment arrives for a cancelled order | Recorded, order not revived | |
+| 17 | 3 | Restaurant accepts an unpaid order | 409 | |
+| 18 | 4 | Coordinates out of range | 400 | |
+| 19 | 4 | Rider silent for 60 seconds | Offline, gets no offers | |
+| 20 | 5 | Two workers dispatch one order | One pending offer | |
+| 21 | 5 | Many orders compete for one rider | Never above capacity | |
+| 22 | 5 | Accept after 30 seconds | 409 OFFER_EXPIRED, goes to next rider | |
+| 23 | 5 | Accept races with expiry | Exactly one wins | |
+| 24 | 5 | Accept races with cancel | Consistent state, slot released | |
+| 25 | 5 | Same rider accepts twice | 200, one assignment | |
+| 26 | 5 | No rider nearby | Order waits, retries, radius widens | |
+| 27 | 5 | Every rider ignored the offer | A new round starts | |
+| 28 | 5 | Job lost, duplicated, or worker crashes midway | Sweeper recovers it | |
+| 29 | 5 | Redis restarts and loses everything | READY orders still dispatched | |
+| 30 | 6 | Client reconnects | Full snapshot first | |
+| 31 | 6 | Subscribe to a finished order | Final state, then close | |
+| 32 | 6 | Rider location is stale | ETA marked stale, never invented | |
+| 33 | 7 | AI is down or slow | Template answer from real data | |
+| 34 | 7 | AI states a wrong status | Blocked and replaced | |
+| 35 | 7 | Question asks about someone else's order | Refused | |
+| 36 | 7 | Prompt injection in the question | Tools stay limited to own order | |
+| 37 | 8 | Graders' simulator load | Never rate limited | |
+| 38 | 0 | `PORT` is empty, not a number, or outside 1-65535 | App refuses to start and names the setting | `tests/config.test.ts`: refuses PORT "..." and names the setting |
+| 39 | 0 | Redis accepts the connection at startup but never answers | App stops after 10 s with a clear log line | `tests/databases.test.ts`: connecting fails when Redis accepts the connection but never answers |
+| 40 | 0 | Neon closes an idle connection | App survives and reconnects | `tests/databases.test.ts`: the pool recovers after Postgres drops its connection |
+| 41 | 0 | Two copies of the app run migrations at once | Each migration runs once | `tests/databases.test.ts`: migrations are safe to repeat and to start twice at once |
+| 42 | 0 | Redis goes silent while the app is running | Connection is dropped after 10 s and reopened | `tests/databases.test.ts`: Redis reconnects when a working connection goes silent |
+| 43 | 0 | Postgres connection error is logged | Only the reason, no address or keys | `tests/databases.test.ts`: a dropped connection is logged without the database address or connection keys |
+| 44 | 2 | Postgres is frozen during shutdown, once routes use it | App still stops within a time limit | |

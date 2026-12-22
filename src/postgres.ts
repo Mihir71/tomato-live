@@ -1,0 +1,45 @@
+import { readdir, readFile } from 'node:fs/promises';
+import type { FastifyBaseLogger } from 'fastify';
+import pg from 'pg';
+
+// Long enough for a sleeping Neon database to wake, short enough that a request never hangs.
+const CONNECT_TIMEOUT_MS = 10_000;
+
+const MIGRATIONS_FOLDER = new URL('../migrations/', import.meta.url);
+
+// Any fixed number works, as long as nothing else in this database locks on the same one.
+const MIGRATION_LOCK_ID = 7001;
+
+export function createPool(databaseUrl: string, log: FastifyBaseLogger): pg.Pool {
+  const pool = new pg.Pool({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  // Neon closes idle connections when it sleeps. Without this listener, Node would crash the app.
+  // The pool replaces the lost connection by itself.
+  // Log only the reason: the error object also carries the database address and connection keys.
+  pool.on('error', (error) => log.warn({ reason: error.message }, 'Postgres closed an idle connection'));
+  return pool;
+}
+
+// Runs the .sql files that have not run yet, in name order. All of them succeed or none do.
+export async function migrate(databaseUrl: string, folder: URL = MIGRATIONS_FOLDER): Promise<void> {
+  const client = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    // If two copies of the app start together, the second waits here until the first commits.
+    await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_ID]);
+    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)');
+
+    const { rows } = await client.query<{ name: string }>('SELECT name FROM schema_migrations');
+    const finishedNames = new Set(rows.map((row) => row.name));
+    const fileNames = (await readdir(folder)).filter((name) => name.endsWith('.sql')).sort();
+
+    for (const fileName of fileNames) {
+      if (finishedNames.has(fileName)) continue;
+      await client.query(await readFile(new URL(fileName, folder), 'utf8'));
+      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [fileName]);
+    }
+    await client.query('COMMIT');
+  } finally {
+    await client.end();
+  }
+}

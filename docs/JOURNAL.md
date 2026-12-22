@@ -1,0 +1,57 @@
+# Journal
+
+What we built, why, what broke and what we learned. Only things that really happened.
+
+## 22 Dec 2026: Part 0, steps 1-2
+
+**Built:** Node updated to 22.24.0. TypeScript + Fastify project that builds and starts. No routes yet.
+
+**Decisions**
+- TypeScript instead of Java: Render's free server has 0.1 CPU and 512 MB, and Node starts faster and uses less memory.
+- `app.ts` builds the app and `server.ts` opens the port, so tests can use the app without a real server.
+- Node runs `.ts` files directly in development, so no extra tool is needed.
+
+**Problems found in review**
+- A type imported without `type` passed the build but crashed the dev server. Fixed with `verbatimModuleSyntax`.
+- A blank `PORT` starts the app on a random port. Not fixed yet: edge case 38, step 4.
+
+**Learned:** a passing build does not prove the app runs. Check both.
+
+## 22 Dec 2026: Part 0, step 3
+
+**Built:** Docker Compose file for Postgres 17 and Redis 7, each with a health check.
+
+**Decisions**
+- Local Redis saves nothing to disk, like Render's free Redis, so we notice early if our code depends on it.
+- Both ports are open only to this computer.
+
+**Broke:** Postgres could not start because another project's Postgres already used port 5432. We left that one running and moved ours to 5433.
+
+**Learned:** Postgres kept its data after a restart and Redis lost everything. That is why orders live in Postgres and Redis holds only what we can rebuild.
+
+## 23 Dec 2026: Part 0, step 4
+
+**Built:** settings checked at startup, one error format, `/health`, `/docs`, and the first 16 tests.
+
+**Decisions**
+- Zod schemas do three jobs: check the request, shape the response and describe the API in `/docs`.
+- An unexpected crash returns only "Something went wrong". The real reason goes to the log, because it may hold private details.
+- Settings errors name the setting but never print its value, because later settings are secrets.
+
+**Fixed:** a blank `PORT` used to start the app on a random port. Now the app refuses to start and says why (edge case 38).
+
+## 23 Dec 2026: Part 0, step 5
+
+**Built:** Postgres pool, migration runner, `users` table, Redis connection and clean shutdown. 28 tests.
+
+**Decisions**
+- Migrations run at startup, in one transaction and behind a lock, so two copies starting together are safe.
+- We wrote about 20 lines for migrations instead of adding a library, because it is easy to explain.
+- At shutdown we drop the Redis connection without waiting for a reply.
+
+**Mistakes found in review**
+- Startup waited forever if Redis accepted the connection but never answered. We had only tested a refused connection.
+- The first fix was a hand-made timer that worked only at startup. The library's own `socketTimeout` is shorter and also works while running.
+- The log for a dropped Postgres connection included the database address and a connection key. Now it has only the reason.
+
+**Learned:** "refused" and "silent" are different failures, so test both. Check the library's options before writing your own fix.

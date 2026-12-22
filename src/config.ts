@@ -1,0 +1,23 @@
+import { z } from 'zod';
+
+// Without this check, an address with no host would quietly connect to localhost.
+const ANY_HOST = /./;
+
+const settingsSchema = z.object({
+  // An empty value becomes 0, so min(1) rejects it instead of letting the system pick a random port.
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: ANY_HOST, error: 'Must be a postgresql:// address' }),
+  REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: ANY_HOST, error: 'Must be a redis:// or rediss:// address' }),
+});
+
+export type Config = z.infer<typeof settingsSchema>;
+
+// Reads every setting once at startup, so a wrong value stops the app instead of breaking an order later.
+export function loadConfig(environment: NodeJS.ProcessEnv): Config {
+  const result = settingsSchema.safeParse(environment);
+  if (result.success) return result.data;
+
+  // Only names and reasons are shown, never values: the database addresses contain passwords.
+  const problems = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
+  throw new Error(`Invalid settings. ${problems.join('; ')}`);
+}
