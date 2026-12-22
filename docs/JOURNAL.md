@@ -82,3 +82,24 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 **Built:** GitHub runs the build, all the tests and the Docker build on every push.
 
 **Decision:** it starts the databases from the same `docker-compose.yml` as the laptop, so both test against the same setup.
+
+## 23 Dec 2026: Part 0, step 8
+
+**Built:** the app is live at https://tomato-live-45aq.onrender.com, with Neon Postgres and Render Redis, all in Singapore and all on free plans.
+
+**Decisions**
+- Neon stays at its smallest size, 0.25. That gives 400 awake hours a month, so the database must be allowed to sleep.
+- Render deploys only after the automatic tests pass.
+
+**Measured live**, `/health` only, 8 seconds at each speed, from a laptop in India. None failed.
+
+| Requests per second | Half were faster than | 95% were faster than |
+|---|---|---|
+| 5 | 66 ms | 77 ms |
+| 25 | 66 ms | 188 ms |
+| 50 | 109 ms | 402 ms |
+| 100 | 254 ms | 591 ms |
+
+`/health` uses no database, so real routes will be slower. Measure again after Part 5.
+
+**Learned:** the first live start took about 11 seconds, close to the 9.4 seconds measured on the laptop with the same limits.
