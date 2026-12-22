@@ -1,0 +1,24 @@
+# Runs on every push: starts the real databases, builds the app and runs all the tests.
+name: Tests
+on: push
+
+# The job only needs to read the code.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: docker compose up -d --wait
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # Render builds this same image, so a broken Dockerfile is caught here first.
+      - run: docker build -t tomato-live .

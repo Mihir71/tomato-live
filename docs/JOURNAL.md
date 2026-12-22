@@ -76,3 +76,9 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 **Limits of this test:** one short run of each version, so the numbers are rough (80 looked worse than 100). Render's CPU may be slower than the laptop's, and there is no login check or dispatch work yet. Repeat it live and after Part 5.
 
 **Learned:** CPU is the limit, not memory.
+
+## 23 Dec 2026: Part 0, step 7
+
+**Built:** GitHub runs the build, all the tests and the Docker build on every push.
+
+**Decision:** it starts the databases from the same `docker-compose.yml` as the laptop, so both test against the same setup.
