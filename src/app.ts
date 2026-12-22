@@ -1,12 +1,15 @@
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import { registerErrorHandling } from './errors.ts';
 import { healthRoutes } from './health.ts';
 
 // Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
-const DEFAULT_OPTIONS: FastifyServerOptions = { logger: true, disableRequestLogging: true };
+const DEFAULT_OPTIONS: FastifyServerOptions = {
+  logger: true,
+  logController: new LogController({ disableRequestLogging: true }),
+};
 
 // Builds the app without opening a port, so tests can use it directly.
 export function buildApp(options: FastifyServerOptions = DEFAULT_OPTIONS): FastifyInstance {
