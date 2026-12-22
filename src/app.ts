@@ -5,8 +5,11 @@ import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fast
 import { registerErrorHandling } from './errors.ts';
 import { healthRoutes } from './health.ts';
 
+// Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
+const DEFAULT_OPTIONS: FastifyServerOptions = { logger: true, disableRequestLogging: true };
+
 // Builds the app without opening a port, so tests can use it directly.
-export function buildApp(options: FastifyServerOptions = { logger: true }): FastifyInstance {
+export function buildApp(options: FastifyServerOptions = DEFAULT_OPTIONS): FastifyInstance {
   const app = Fastify(options);
 
   // Zod schemas check requests, shape responses and describe the API in /docs.

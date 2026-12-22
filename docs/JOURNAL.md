@@ -55,3 +55,24 @@ What we built, why, what broke and what we learned. Only things that really happ
 - The log for a dropped Postgres connection included the database address and a connection key. Now it has only the reason.
 
 **Learned:** "refused" and "silent" are different failures, so test both. Check the library's options before writing your own fix.
+
+## 23 Dec 2026: Part 0, step 6
+
+**Built:** Dockerfile (292 MB image, not run as administrator) and a load test at 0.1 CPU and 512 MB.
+
+**Measured on the laptop.** Temporary routes did similar work to the real ones: 80% rider pings to Redis, 20% order transactions in Postgres. 95% of requests were faster than:
+
+| Requests per second | With request logs | Without |
+|---|---|---|
+| 60 | 317 ms | 86 ms |
+| 80 | 2319 ms | 1023 ms |
+| 100 | 1072 ms | 662 ms |
+| 130 | 4898 ms, 3 failed | 3205 ms, 0 failed |
+
+An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near 41 MB. Startup took 9.4 seconds.
+
+**Decision:** request logs are off. Errors are still logged.
+
+**Limits of this test:** one short run of each version, so the numbers are rough (80 looked worse than 100). Render's CPU may be slower than the laptop's, and there is no login check or dispatch work yet. Repeat it live and after Part 5.
+
+**Learned:** CPU is the limit, not memory.

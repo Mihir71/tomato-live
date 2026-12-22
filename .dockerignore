@@ -1,0 +1,7 @@
+# Only what the Dockerfile copies is needed. Everything else, above all .env, stays out.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!src
+!migrations
