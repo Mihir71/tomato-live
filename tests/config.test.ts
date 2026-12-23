@@ -1,25 +1,26 @@
 import { expect, test } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 
-const DATABASES = {
+const VALID_SETTINGS = {
   DATABASE_URL: 'postgresql://user:hidden-password@localhost/app',
   REDIS_URL: 'redis://localhost:6379',
+  JWT_SECRET: 'a-secret-used-only-in-the-tests-123',
 };
 
 test('uses port 3000 when PORT is not set', () => {
-  expect(loadConfig(DATABASES).PORT).toBe(3000);
+  expect(loadConfig(VALID_SETTINGS).PORT).toBe(3000);
 });
 
 test('reads PORT as a number', () => {
-  expect(loadConfig({ ...DATABASES, PORT: '8080' }).PORT).toBe(8080);
+  expect(loadConfig({ ...VALID_SETTINGS, PORT: '8080' }).PORT).toBe(8080);
 });
 
 test.each(['', ' ', 'abc', '0', '-1', '65536', '3000.5'])('refuses PORT "%s" and names the setting', (port) => {
-  expect(() => loadConfig({ ...DATABASES, PORT: port })).toThrow(/Invalid settings\. PORT/);
+  expect(() => loadConfig({ ...VALID_SETTINGS, PORT: port })).toThrow(/Invalid settings\. PORT/);
 });
 
-test('names every missing database address', () => {
-  expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL/);
+test('names every missing setting', () => {
+  expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL.*JWT_SECRET/);
 });
 
 test('refuses database addresses without a host', () => {
@@ -27,7 +28,14 @@ test('refuses database addresses without a host', () => {
 });
 
 test('refuses a wrong kind of address without showing the password', () => {
-  const swapped = { DATABASE_URL: 'redis://:hidden-password@localhost', REDIS_URL: DATABASES.DATABASE_URL };
+  const swapped = { DATABASE_URL: 'redis://:hidden-password@localhost', REDIS_URL: VALID_SETTINGS.DATABASE_URL };
   expect(() => loadConfig(swapped)).toThrow(/DATABASE_URL.*REDIS_URL/);
   expect(() => loadConfig(swapped)).not.toThrow(/hidden-password/);
+});
+
+test('refuses a token secret shorter than 32 characters without showing it', () => {
+  const shortSecret = 'x'.repeat(31);
+  expect(() => loadConfig({ ...VALID_SETTINGS, JWT_SECRET: shortSecret })).toThrow(/JWT_SECRET/);
+  expect(() => loadConfig({ ...VALID_SETTINGS, JWT_SECRET: shortSecret })).not.toThrow(shortSecret);
+  expect(loadConfig({ ...VALID_SETTINGS, JWT_SECRET: 'x'.repeat(32) }).JWT_SECRET).toHaveLength(32);
 });

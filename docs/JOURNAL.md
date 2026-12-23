@@ -103,3 +103,16 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 `/health` uses no database, so real routes will be slower. Measure again after Part 5.
 
 **Learned:** the first live start took about 11 seconds, close to the 9.4 seconds measured on the laptop with the same limits.
+
+## Part 1, step 1: tokens and roles (23 Dec)
+
+**Built:** signed login tokens (`src/auth.ts`), a role check that any route can use, the `JWT_SECRET` setting and the `admin` role.
+
+**Why this way:** a token carries the user id and role, so checking it needs no database call. The cost is that a token cannot be cancelled before its 7 days are over.
+
+**Mistake found:** the first migration allowed only three roles, but the brief has four. Migration 001 had already run on the live database, so the fix is a new migration, not an edit of the old one.
+
+**Learned:**
+- 401 means "we do not know who you are". 403 means "we know you, but you may not do this".
+- The accepted signing method must be fixed. Without that line, a token signed with our secret but another method (HS512) was accepted.
+- A test that expects "refused" can pass for the wrong reason. So one test first proves that a correct handmade token is accepted.

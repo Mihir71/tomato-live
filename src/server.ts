@@ -7,7 +7,7 @@ import { connectRedis } from './redis.ts';
 const HOST = '0.0.0.0';
 
 const config = loadConfig(process.env);
-const app = buildApp();
+const app = buildApp(config);
 
 // If anything below fails, Node prints the error and exits with code 1.
 await migrate(config.DATABASE_URL);

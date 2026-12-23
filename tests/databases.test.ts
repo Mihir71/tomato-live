@@ -14,7 +14,9 @@ import { connectRedis } from '../src/redis.ts';
 const POSTGRES_SERVER = 'postgresql://tomato:tomato@localhost:5433';
 const REDIS_URL = 'redis://localhost:6379';
 
-const { log } = buildApp({ logger: false });
+const APP_CONFIG = { JWT_SECRET: 'a-secret-used-only-in-the-tests-123' };
+
+const { log } = buildApp(APP_CONFIG, { logger: false });
 const admin = new pg.Client(`${POSTGRES_SERVER}/tomato`);
 let databaseName: string;
 let databaseUrl: string;
@@ -36,18 +38,21 @@ afterEach(async () => {
   await admin.query(`DROP DATABASE ${databaseName}`);
 });
 
-test('Postgres connects and the first migration creates users', async () => {
+test('Postgres connects and users can have only the four roles', async () => {
   await migrate(databaseUrl);
-  const { rows } = await pool.query("INSERT INTO users (role) VALUES ('rider') RETURNING id, role");
-  expect(rows[0]).toEqual({ id: expect.any(String), role: 'rider' });
+  const { rows } = await pool.query(
+    "INSERT INTO users (role) VALUES ('customer'), ('restaurant'), ('rider'), ('admin') RETURNING id, role",
+  );
+  expect(rows.map((user) => user.role)).toEqual(['customer', 'restaurant', 'rider', 'admin']);
+  expect(rows[0].id).toEqual(expect.any(String));
   await expect(pool.query("INSERT INTO users (role) VALUES ('hacker')")).rejects.toThrow(/users_role_check/);
 });
 
 test('migrations are safe to repeat and to start twice at once', async () => {
   await Promise.all([migrate(databaseUrl), migrate(databaseUrl)]);
   await migrate(databaseUrl);
-  const { rows } = await pool.query('SELECT name FROM schema_migrations');
-  expect(rows).toEqual([{ name: '001_users.sql' }]);
+  const { rows } = await pool.query('SELECT name FROM schema_migrations ORDER BY name');
+  expect(rows).toEqual([{ name: '001_users.sql' }, { name: '002_admin_role.sql' }]);
 });
 
 test('a broken migration leaves nothing behind', async () => {
@@ -65,7 +70,7 @@ test('a broken migration leaves nothing behind', async () => {
 
 test('a dropped connection is logged without the database address or connection keys', async () => {
   const logLines: string[] = [];
-  const app = buildApp({ logger: { stream: { write: (line: string) => logLines.push(line) } } });
+  const app = buildApp(APP_CONFIG, { logger: { stream: { write: (line: string) => logLines.push(line) } } });
   const loggedPool = createPool(databaseUrl, app.log);
   try {
     const { rows } = await loggedPool.query('SELECT pg_backend_pid() AS pid');

@@ -4,8 +4,8 @@ A case is closed only when the last column names a passing test.
 
 | # | Part | Case | Expected | Test |
 |---|---|---|---|---|
-| 1 | 1 | No token, bad token, expired token | 401 in the standard error format | |
-| 2 | 1 | Valid token, wrong role | 403 | |
+| 1 | 1 | No token, bad token, expired token | 401 in the standard error format | `tests/auth.test.ts`: ... gives 401 in the standard format; changing the role inside a token gives 401 |
+| 2 | 1 | Valid token, wrong role | 403 | `tests/auth.test.ts`: a route for restaurants and admins answers a ... with ... |
 | 3 | 1 | Customer reads another customer's order | Refused, no data leaked | |
 | 4 | 1 | Rider sends location or accepts as another rider | 403 | |
 | 5 | 1 | Eval endpoint with its flag off | 404 | |
@@ -48,3 +48,4 @@ A case is closed only when the last column names a passing test.
 | 42 | 0 | Redis goes silent while the app is running | Connection is dropped after 10 s and reopened | `tests/databases.test.ts`: Redis reconnects when a working connection goes silent |
 | 43 | 0 | Postgres connection error is logged | Only the reason, no address or keys | `tests/databases.test.ts`: a dropped connection is logged without the database address or connection keys |
 | 44 | 2 | Postgres is frozen during shutdown, once routes use it | App still stops within a time limit | |
+| 45 | 1 | `JWT_SECRET` is missing or shorter than 32 characters | App refuses to start, names the setting, never shows the value | `tests/config.test.ts`: refuses a token secret shorter than 32 characters without showing it |

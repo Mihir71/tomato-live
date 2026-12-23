@@ -2,6 +2,8 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
+import { registerAuth } from './auth.ts';
+import type { Config } from './config.ts';
 import { registerErrorHandling } from './errors.ts';
 import { healthRoutes } from './health.ts';
 
@@ -12,17 +14,25 @@ const DEFAULT_OPTIONS: FastifyServerOptions = {
 };
 
 // Builds the app without opening a port, so tests can use it directly.
-export function buildApp(options: FastifyServerOptions = DEFAULT_OPTIONS): FastifyInstance {
+export function buildApp(
+  config: Pick<Config, 'JWT_SECRET'>,
+  options: FastifyServerOptions = DEFAULT_OPTIONS,
+): FastifyInstance {
   const app = Fastify(options);
 
   // Zod schemas check requests, shape responses and describe the API in /docs.
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandling(app);
+  registerAuth(app, config.JWT_SECRET);
 
   // Swagger must come before the routes, because it only documents routes added after it.
   app.register(swagger, {
-    openapi: { info: { title: 'Tomato Live', description: 'Order dispatch and live tracking', version: '0.1.0' } },
+    openapi: {
+      info: { title: 'Tomato Live', description: 'Order dispatch and live tracking', version: '0.1.0' },
+      // Adds the Authorize button to /docs.
+      components: { securitySchemes: { token: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+    },
     transform: jsonSchemaTransform,
   });
   app.register(swaggerUi, { routePrefix: '/docs' });

@@ -8,7 +8,7 @@ import { AppError, errorResponseSchema } from '../src/errors.ts';
 let app: FastifyInstance;
 
 beforeEach(() => {
-  app = buildApp({ logger: false });
+  app = buildApp({ JWT_SECRET: 'a-secret-used-only-in-the-tests-123' }, { logger: false });
   // Routes that exist only in this test, to trigger each kind of error.
   app.withTypeProvider<ZodTypeProvider>().post(
     '/test/validated',
@@ -35,6 +35,8 @@ test('/docs shows the page and describes /health', async () => {
   expect((await app.inject('/docs')).statusCode).toBe(200);
   const description = (await app.inject('/docs/json')).json();
   expect(description.paths).toHaveProperty('/health');
+  // The Authorize button.
+  expect(description.components.securitySchemes.token.scheme).toBe('bearer');
 });
 
 test('an unknown route gives 404 without repeating the query string', async () => {

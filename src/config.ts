@@ -8,6 +8,8 @@ const settingsSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: ANY_HOST, error: 'Must be a postgresql:// address' }),
   REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: ANY_HOST, error: 'Must be a redis:// or rediss:// address' }),
+  // Signs the login tokens. Anyone who knows it can pretend to be any user.
+  JWT_SECRET: z.string().min(32),
 });
 
 export type Config = z.infer<typeof settingsSchema>;
@@ -17,7 +19,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): Config {
   const result = settingsSchema.safeParse(environment);
   if (result.success) return result.data;
 
-  // Only names and reasons are shown, never values: the database addresses contain passwords.
+  // Only names and reasons are shown, never values: they contain passwords and secrets.
   const problems = result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
   throw new Error(`Invalid settings. ${problems.join('; ')}`);
 }
