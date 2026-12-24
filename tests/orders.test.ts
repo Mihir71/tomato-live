@@ -81,6 +81,7 @@ test('a customer places an order and reads the same order back', async () => {
     id: expect.any(String),
     status: 'PLACED',
     total: 301,
+    paid: false,
     customer_id: customer.id,
     restaurant_id: restaurant.id,
     rider_id: null,

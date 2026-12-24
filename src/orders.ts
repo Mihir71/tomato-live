@@ -52,6 +52,7 @@ export const orderSchema = z.object({
   id: z.string(),
   status: orderStatusSchema,
   total: z.number(),
+  paid: z.boolean(),
   customer_id: z.string(),
   restaurant_id: z.string(),
   rider_id: z.string().nullable(),
@@ -64,7 +65,7 @@ export const orderSchema = z.object({
 type NewOrder = z.infer<typeof newOrderSchema>;
 export type Order = z.infer<typeof orderSchema>;
 
-type OrderRow = Pick<Order, 'id' | 'status' | 'customer_id' | 'restaurant_id' | 'rider_id'> & {
+type OrderRow = Pick<Order, 'id' | 'status' | 'paid' | 'customer_id' | 'restaurant_id' | 'rider_id'> & {
   total_paise: number;
   drop_lat: number;
   drop_lng: number;
@@ -172,6 +173,7 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
 export async function readOrder(database: Pool | PoolClient, orderId: string): Promise<Order> {
   const { rows } = await database.query<OrderRow>(
     `SELECT id, status, customer_id, restaurant_id, rider_id, total_paise, drop_lat, drop_lng, created_at,
+            EXISTS (SELECT FROM payments WHERE order_id = orders.id) AS paid,
             (SELECT json_agg(order_items ORDER BY line_number) FROM order_items WHERE order_id = orders.id) AS items
      FROM orders WHERE id = $1`,
     [orderId],
@@ -183,6 +185,7 @@ export async function readOrder(database: Pool | PoolClient, orderId: string): P
     id: row.id,
     status: row.status,
     total: row.total_paise / PAISE_PER_RUPEE,
+    paid: row.paid,
     customer_id: row.customer_id,
     restaurant_id: row.restaurant_id,
     rider_id: row.rider_id,

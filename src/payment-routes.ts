@@ -1,16 +1,13 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
+import type { Pool } from 'pg';
 import { z } from 'zod';
 import { AppError, errorResponseSchema } from './errors.ts';
+import { paymentEventSchema, recordPayment } from './payments.ts';
 import { isSignatureValid } from './webhook-signature.ts';
 
-const paymentEventSchema = z.object({
-  id: z.string().min(1).max(255),
-  type: z.string(),
-  // The amount is in rupees, like the total of an order.
-  data: z.object({ order_id: z.uuid(), amount: z.number() }),
-});
+type Options = { pool: Pool; webhookSecret: string };
 
-export const paymentRoutes: FastifyPluginCallbackZod<{ webhookSecret: string }> = (app, { webhookSecret }, done) => {
+export const paymentRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, webhookSecret }, done) => {
   // The signature covers the exact bytes that were sent, so in this plugin the body is not parsed on arrival.
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, rawBody, parsed) => parsed(null, rawBody));
@@ -35,7 +32,8 @@ export const paymentRoutes: FastifyPluginCallbackZod<{ webhookSecret: string }> 
         summary: 'Receive a payment event',
         description:
           'Called by the payment provider, not by users. X-Signature is ' +
-          't=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">, and is valid for 5 minutes.',
+          't=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">, and is valid for 5 minutes. ' +
+          'payment.succeeded marks the order as paid. Sending the same event again is safe. Other types change nothing.',
         tags: ['Payments'],
         headers: z.object({ 'x-signature': z.string() }),
         body: paymentEventSchema,
@@ -43,10 +41,15 @@ export const paymentRoutes: FastifyPluginCallbackZod<{ webhookSecret: string }> 
           200: z.object({ received: z.literal(true) }),
           400: errorResponseSchema,
           401: errorResponseSchema,
+          404: errorResponseSchema,
+          422: errorResponseSchema,
         },
       },
     },
-    () => ({ received: true as const }),
+    async (request) => {
+      await recordPayment(pool, request.body);
+      return { received: true as const };
+    },
   );
   done();
 };

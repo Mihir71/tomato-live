@@ -212,3 +212,14 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - Signatures are compared in constant time, so the response time gives no hint about how much of a guess was right.
 
 **Checked:** the signature equals the one OpenSSL calculates. Weakening the check in four ways makes a test fail each time.
+
+## Part 3, step 2: save each payment once (25 Dec)
+
+**Built:** a genuine `payment.succeeded` message marks its order as paid. The order JSON now shows `paid`.
+
+**Why this way:**
+- The provider sends a message again when it is not sure we got it. The event id is the primary key of the table, so the database saves it only once, and we still answer 200 so the provider stops sending.
+- An order is paid when it has a row in `payments`. There is no second "paid" flag that could disagree with it.
+- The amount must equal the order's total exactly. If the database fails, the provider gets 500 and tries again later.
+
+**Mistake found and fixed:** the new test setup used one value as both an id and a text, which Postgres refuses, so every test in the file failed. The deliberate breaks were run again after the fix, because a file that always fails proves nothing.

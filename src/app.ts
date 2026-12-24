@@ -54,6 +54,6 @@ export function registerRoutes(
 ): void {
   app.register(loginRoutes, { pool });
   app.register(orderRoutes, { pool });
-  app.register(paymentRoutes, { webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
+  app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
   if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }
