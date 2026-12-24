@@ -9,10 +9,10 @@ A case is closed only when the last column names a passing test.
 | 3 | 1 | Customer reads another customer's order | Refused, no data leaked | `tests/orders.test.ts`: only the people of an order can read it |
 | 4 | 1 | Rider sends location or accepts as another rider | 403 | |
 | 5 | 1 | Eval endpoint with its flag off | 404 | `tests/eval.test.ts`: the endpoint does not exist when EVAL_ENABLED is false |
-| 6 | 2 | Same idempotency key, same body, in parallel | One order, same response | |
-| 7 | 2 | Same key, different body | 422 | |
-| 8 | 2 | Missing key | 400 | |
-| 9 | 2 | Same key used by two customers | Two separate orders | |
+| 6 | 2 | Same idempotency key, same body, in parallel | One order, same response | `tests/orders.test.ts`: 50 requests at once with one key make one order |
+| 7 | 2 | Same key, different body | 422 | `tests/orders.test.ts`: the same key with a different order gives 422 |
+| 8 | 2 | Missing key | 400 | `tests/orders.test.ts`: no Idempotency-Key gives 400 |
+| 9 | 2 | Same key used by two customers | Two separate orders | `tests/orders.test.ts`: two customers can use the same key |
 | 10 | 2 | Illegal or backward transition | 409, nothing changes | |
 | 11 | 2 | Cancel after pickup | 409 | |
 | 12 | 3 | Forged signature or changed body | 401 | |
@@ -58,3 +58,4 @@ A case is closed only when the last column names a passing test.
 | 52 | 2 | Customer sends their own total or status | Ignored | `tests/orders.test.ts`: a total or status sent by the customer is ignored |
 | 53 | 2 | A name holds a null character, which Postgres cannot store | 400, not 500 | `tests/orders.test.ts`: a name Postgres cannot store gives 400 and saves nothing |
 | 54 | 2 | A limit for new orders is lowered later | Old orders stay readable | `tests/orders.test.ts`: an old order above the limits of today can still be read |
+| 55 | 2 | An order fails, then the customer tries again with the same key | The key still works | `tests/orders.test.ts`: a key can be used again after its order failed |

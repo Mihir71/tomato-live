@@ -15,9 +15,12 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
       onRequest: requireRole('customer'),
       schema: {
         summary: 'Place an order',
-        description: 'Prices are in rupees. The server calculates the total.',
+        description:
+          'Prices are in rupees. The server calculates the total. ' +
+          'Send a new Idempotency-Key for each order, and the same key when repeating a request: it makes only one order.',
         tags: ['Orders'],
         security: NEEDS_TOKEN,
+        headers: z.object({ 'idempotency-key': z.string().trim().min(1).max(255) }),
         body: newOrderSchema,
         response: {
           201: orderSchema,
@@ -25,11 +28,12 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
           401: errorResponseSchema,
           403: errorResponseSchema,
           404: errorResponseSchema,
+          422: errorResponseSchema,
         },
       },
     },
     async (request, reply) => {
-      const orderId = await createOrder(pool, request.user.id, request.body);
+      const orderId = await createOrder(pool, request.user.id, request.headers['idempotency-key'], request.body);
       return reply.code(201).send(await readOrder(pool, orderId));
     },
   );

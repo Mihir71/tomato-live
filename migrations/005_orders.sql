@@ -10,7 +10,12 @@ CREATE TABLE orders (
   total_paise   integer          NOT NULL CHECK (total_paise > 0),
   drop_lat      double precision NOT NULL CHECK (drop_lat BETWEEN -90 AND 90),
   drop_lng      double precision NOT NULL CHECK (drop_lng BETWEEN -180 AND 180),
-  created_at    timestamptz      NOT NULL DEFAULT now()
+  created_at    timestamptz      NOT NULL DEFAULT now(),
+  -- The customer's key for this order, and a fingerprint of what they asked for.
+  idempotency_key text NOT NULL,
+  request_hash    text NOT NULL,
+  -- However many times a request is repeated, a key can make only one order.
+  UNIQUE (customer_id, idempotency_key)
 );
 
 CREATE TABLE order_items (

@@ -1,4 +1,5 @@
-import type { Pool } from 'pg';
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { User } from './auth.ts';
 import { AppError } from './errors.ts';
@@ -23,7 +24,6 @@ const newOrderItemSchema = z.object({
 export const newOrderSchema = z.object({
   restaurant_id: z.uuid(),
   items: z.array(newOrderItemSchema).min(1).max(MAX_ITEMS),
-  // Where the food goes.
   drop: locationSchema,
 });
 
@@ -50,24 +50,42 @@ type OrderRow = Pick<Order, 'id' | 'status' | 'customer_id' | 'restaurant_id'> &
   items: { name: string; price_paise: number; quantity: number }[];
 };
 
-// Saves the order, its items and its first history row together, and returns the new id.
-export async function createOrder(pool: Pool, customerId: string, newOrder: NewOrder): Promise<string> {
+// Saves the order, its items and its first history row together, and returns the order's id.
+// Repeating a request with the same key returns the id of the order it already made.
+export async function createOrder(
+  pool: Pool,
+  customerId: string,
+  idempotencyKey: string,
+  newOrder: NewOrder,
+): Promise<string> {
   // Rounding removes the tiny errors of decimals: 19.99 * 100 is 1998.9999999999998.
   const pricesInPaise = newOrder.items.map((item) => Math.round(item.price * PAISE_PER_RUPEE));
   const quantities = newOrder.items.map((item) => item.quantity);
   const names = newOrder.items.map((item) => item.name);
   const totalInPaise = pricesInPaise.reduce((sum, priceInPaise, index) => sum + priceInPaise * quantities[index]!, 0);
+  // The checked order always has its fields in the same sequence, so equal orders give equal fingerprints.
+  const requestHash = createHash('sha256').update(JSON.stringify(newOrder)).digest('hex');
 
   return inTransaction(pool, async (client) => {
-    // Selecting from restaurants means nothing is inserted when the restaurant does not exist.
+    // Inserts nothing if the restaurant does not exist or the key was used before.
+    // If another request is using the same key right now, Postgres waits here until that one has finished.
     const { rows } = await client.query<{ id: string }>(
-      `INSERT INTO orders (customer_id, restaurant_id, total_paise, drop_lat, drop_lng)
-       SELECT $1, id, $3, $4, $5 FROM restaurants WHERE id = $2
+      `INSERT INTO orders (customer_id, restaurant_id, total_paise, drop_lat, drop_lng, idempotency_key, request_hash)
+       SELECT $1, id, $3, $4, $5, $6, $7 FROM restaurants WHERE id = $2
+       ON CONFLICT (customer_id, idempotency_key) DO NOTHING
        RETURNING id`,
-      [customerId, newOrder.restaurant_id, totalInPaise, newOrder.drop.lat, newOrder.drop.lng],
+      [
+        customerId,
+        newOrder.restaurant_id,
+        totalInPaise,
+        newOrder.drop.lat,
+        newOrder.drop.lng,
+        idempotencyKey,
+        requestHash,
+      ],
     );
     const orderId = rows[0]?.id;
-    if (!orderId) throw new AppError(404, 'RESTAURANT_NOT_FOUND', 'This restaurant does not exist');
+    if (!orderId) return findRepeatedOrder(client, customerId, idempotencyKey, requestHash);
 
     // One query for all items: unnest turns the three lists into rows, and ORDINALITY numbers them.
     await client.query(
@@ -83,6 +101,25 @@ export async function createOrder(pool: Pool, customerId: string, newOrder: NewO
     ]);
     return orderId;
   });
+}
+
+// Called when no order was inserted: either the key was used before, or the restaurant does not exist.
+async function findRepeatedOrder(
+  client: PoolClient,
+  customerId: string,
+  idempotencyKey: string,
+  requestHash: string,
+): Promise<string> {
+  const { rows } = await client.query<{ id: string; request_hash: string }>(
+    'SELECT id, request_hash FROM orders WHERE customer_id = $1 AND idempotency_key = $2',
+    [customerId, idempotencyKey],
+  );
+  const earlierOrder = rows[0];
+  if (!earlierOrder) throw new AppError(404, 'RESTAURANT_NOT_FOUND', 'This restaurant does not exist');
+  if (earlierOrder.request_hash !== requestHash) {
+    throw new AppError(422, 'IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used for a different order');
+  }
+  return earlierOrder.id;
 }
 
 export async function readOrder(pool: Pool, orderId: string): Promise<Order> {

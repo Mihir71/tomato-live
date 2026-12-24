@@ -47,14 +47,15 @@ beforeEach(async () => {
   [rider] = actors.riders;
 });
 
-function placeOrder(changes: object = {}, token = customer.token) {
+// Every call is a new order unless the test gives its own key.
+function placeOrder(changes: object = {}, token = customer.token, key = randomUUID() as string) {
   const body = {
     restaurant_id: restaurant.id,
     items: [{ name: 'Paneer Roll', price: 120.5, quantity: 2 }],
     drop: DROP,
     ...changes,
   };
-  return app.inject({ method: 'POST', url: '/api/orders', headers: { authorization: `Bearer ${token}` }, payload: body });
+  return app.inject({ method: 'POST', url: '/api/orders', headers: { authorization: `Bearer ${token}`, 'idempotency-key': key }, payload: body });
 }
 
 function readOrder(orderId: string, token: string) {
@@ -192,6 +193,83 @@ test('a database failure on the last step saves nothing', async () => {
   } finally {
     await pool.query('ALTER TABLE hidden_order_events RENAME TO order_events');
   }
+  expect(await countRows()).toEqual(NOTHING_SAVED);
+});
+
+test('repeating a request returns the same order and saves nothing new', async () => {
+  const first = await placeOrder({}, customer.token, 'my-key');
+  const repeated = await placeOrder({}, customer.token, 'my-key');
+  expect(repeated.statusCode).toBe(201);
+  expect(repeated.json()).toEqual(first.json());
+  expect(await countRows()).toEqual({ orders: 1, items: 1, events: 1 });
+});
+
+test('50 requests at once with one key make one order', async () => {
+  const responses = await Promise.all(Array.from({ length: 50 }, () => placeOrder({}, customer.token, 'my-key')));
+  expect(responses.map((response) => response.statusCode)).toEqual(Array(50).fill(201));
+  expect(new Set(responses.map((response) => response.json().id)).size).toBe(1);
+  expect(await countRows()).toEqual({ orders: 1, items: 1, events: 1 });
+});
+
+test('the same key with a different order gives 422', async () => {
+  await placeOrder({}, customer.token, 'my-key');
+  const response = await placeOrder({ drop: { lat: 13, lng: 77.6 } }, customer.token, 'my-key');
+  expect(response.statusCode).toBe(422);
+  expect(response.json().error.code).toBe('IDEMPOTENCY_KEY_REUSED');
+  expect(await countRows()).toEqual({ orders: 1, items: 1, events: 1 });
+});
+
+test('the same order written differently still counts as the same', async () => {
+  const first = await placeOrder({}, customer.token, 'my-key');
+  const items = [{ quantity: 2, price: 120.5, name: ' Paneer Roll ' }];
+  const repeated = await placeOrder({ items, note: 'ignored' }, customer.token, 'my-key');
+  expect(repeated.statusCode).toBe(201);
+  expect(repeated.json().id).toBe(first.json().id);
+});
+
+test('two customers can use the same key', async () => {
+  const mine = await placeOrder({}, customer.token, 'my-key');
+  const theirs = await placeOrder({}, otherCustomer.token, 'my-key');
+  expect(theirs.statusCode).toBe(201);
+  expect(theirs.json()).toMatchObject({ customer_id: otherCustomer.id });
+  expect(theirs.json().id).not.toBe(mine.json().id);
+
+  // Each repeat must find the customer's own order, never the other one.
+  expect((await placeOrder({}, customer.token, 'my-key')).json()).toEqual(mine.json());
+  expect((await placeOrder({}, otherCustomer.token, 'my-key')).json()).toEqual(theirs.json());
+});
+
+test('a key can be used again after its order failed', async () => {
+  expect((await placeOrder({ items: [] }, customer.token, 'my-key')).statusCode).toBe(400);
+  expect((await placeOrder({ restaurant_id: randomUUID() }, customer.token, 'my-key')).statusCode).toBe(404);
+  await pool.query('ALTER TABLE order_events RENAME TO hidden_order_events');
+  try {
+    expect((await placeOrder({}, customer.token, 'my-key')).statusCode).toBe(500);
+  } finally {
+    await pool.query('ALTER TABLE hidden_order_events RENAME TO order_events');
+  }
+  expect((await placeOrder({}, customer.token, 'my-key')).statusCode).toBe(201);
+  expect(await countRows()).toEqual({ orders: 1, items: 1, events: 1 });
+});
+
+test.each([
+  ['an empty key', '  '],
+  ['a key longer than 255 characters', 'k'.repeat(256)],
+])('%s gives 400', async (_case, key) => {
+  const response = await placeOrder({}, customer.token, key);
+  expect(response.statusCode).toBe(400);
+  expect(response.json().error.details[0].field).toBe('idempotency-key');
+});
+
+test('no Idempotency-Key gives 400', async () => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/orders',
+    headers: { authorization: `Bearer ${customer.token}` },
+    payload: { restaurant_id: restaurant.id, items: [FOOD], drop: DROP },
+  });
+  expect(response.statusCode).toBe(400);
+  expect(response.json().error.details[0].field).toBe('idempotency-key');
   expect(await countRows()).toEqual(NOTHING_SAVED);
 });
 

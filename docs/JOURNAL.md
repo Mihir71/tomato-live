@@ -160,3 +160,16 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - Some names did not say rupees or paise, which invites a mistake of 100 times.
 
 **Measured:** one order took about 11 ms on the laptop, and 300 orders over 3 seconds all succeeded.
+
+## Part 2, step 2: no duplicate orders (25 Dec)
+
+**Built:** `POST /api/orders` needs an `Idempotency-Key` header. Repeating a request with the same key returns the same order.
+
+**Why this way:**
+- The database has a unique rule on customer + key. When 50 equal requests arrive at once, one saves the order and the others wait for it, then read it. Checking first and saving later in our own code would leave a gap between the two.
+- The key is stored in the order's own row, so the two can never be saved apart, and a failed order does not use up its key.
+- A fingerprint (SHA-256) of the order is saved too. The same key with a different order gets 422.
+
+**Mistake found and fixed:** the code was broken on purpose in three ways to check the tests. One break was not noticed: looking up a key without checking whose it is, which could show a customer someone else's order. The code was right, but no test protected it. Now one does.
+
+**Measured:** 20 rounds of 50 equal requests at once made exactly 20 orders, 1,000 requests in 2.2 seconds on the laptop.
