@@ -46,3 +46,9 @@ test('the test hooks are off unless EVAL_ENABLED is true', () => {
   expect(loadConfig({ ...VALID_SETTINGS, EVAL_ENABLED: 'true' }).EVAL_ENABLED).toBe(true);
   expect(() => loadConfig({ ...VALID_SETTINGS, EVAL_ENABLED: 'maybe' })).toThrow(/EVAL_ENABLED/);
 });
+
+test('refuses a short DEMO_PASSWORD without showing it, and works without one', () => {
+  expect(loadConfig(VALID_SETTINGS).DEMO_PASSWORD).toBeUndefined();
+  expect(() => loadConfig({ ...VALID_SETTINGS, DEMO_PASSWORD: '7-chars' })).toThrow(/DEMO_PASSWORD/);
+  expect(() => loadConfig({ ...VALID_SETTINGS, DEMO_PASSWORD: '7-chars' })).not.toThrow(/7-chars/);
+});

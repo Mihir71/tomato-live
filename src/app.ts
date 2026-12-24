@@ -8,6 +8,7 @@ import type { Config } from './config.ts';
 import { registerErrorHandling } from './errors.ts';
 import { evalRoutes } from './eval.ts';
 import { healthRoutes } from './health.ts';
+import { loginRoutes } from './login.ts';
 
 // Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
 const DEFAULT_OPTIONS: FastifyServerOptions = {
@@ -45,5 +46,6 @@ export function buildApp(
 
 // Adds the routes that need the database. The pool logs through the app, so the app is built first.
 export function registerRoutes(app: FastifyInstance, config: Pick<Config, 'EVAL_ENABLED'>, pool: Pool): void {
+  app.register(loginRoutes, { pool });
   if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }

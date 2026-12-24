@@ -129,3 +129,17 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 **Mistake made and fixed:** a flag in `inTransaction` looked unnecessary, so it was removed to keep the code short. A test with exact timing then showed that a dying connection could go back to the pool and break the next request. The flag is back, and a test now protects it.
 
 **Learned:** the pool notices most dead connections by itself, but not one that dies at the moment of the ROLLBACK.
+
+## Part 1, step 3: login (25 Dec)
+
+**Built:** `POST /api/auth/login`, password hashing with Node's own scrypt, and four test accounts that are created at startup when `DEMO_PASSWORD` is set.
+
+**Why this way:**
+- Only a salted hash is stored, so a stolen database does not reveal passwords.
+- A wrong email and a wrong password give the same answer after the same slow work, so nobody can find out which emails exist.
+
+**Mistakes found and fixed:**
+- Login refused passwords above 200 characters, but the `DEMO_PASSWORD` setting did not. A longer one would have started the app and then failed every login. The limit protected nothing, so it was removed.
+- The tests slowed from 7 to 41 seconds, because every test created its own database. Most tests now share one per file and empty it first: 5 seconds.
+
+**Measured:** one password check takes about 0.08 seconds on the laptop and about 0.5 seconds in a container limited to 0.1 CPU. There, 20 logins at once all worked, but the slowest took 12.7 seconds. `/health` was mostly 2 to 4 ms during that time, at worst 584 ms.

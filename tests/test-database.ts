@@ -6,7 +6,7 @@ const POSTGRES_SERVER = 'postgresql://tomato:tomato@localhost:5433';
 
 export type TestDatabase = { name: string; url: string; admin: pg.Client; drop: () => Promise<void> };
 
-// Gives a test its own empty database, so tests cannot disturb each other.
+// Gives a test file or a single test its own database, so files running at the same time cannot disturb each other.
 export async function createTestDatabase(): Promise<TestDatabase> {
   const admin = new pg.Client(`${POSTGRES_SERVER}/tomato`);
   await admin.connect();

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import pg from 'pg';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { buildApp, registerRoutes } from '../src/app.ts';
 import { requireRole, type Role } from '../src/auth.ts';
 import { createPool, inTransaction, migrate } from '../src/postgres.ts';
@@ -14,12 +14,19 @@ let database: TestDatabase;
 let app: FastifyInstance;
 let pool: pg.Pool;
 
-beforeEach(async () => {
+// Creating a database is slow, so these tests share one and empty it before each test.
+beforeAll(async () => {
   database = await createTestDatabase();
   await migrate(database.url);
+});
+
+afterAll(() => database.drop());
+
+beforeEach(async () => {
   app = buildApp({ JWT_SECRET }, { logger: false });
   pool = createPool(database.url, app.log);
   registerRoutes(app, { EVAL_ENABLED: true }, pool);
+  await pool.query('TRUNCATE users CASCADE');
   // Routes that exist only in this test, to check the tokens.
   for (const role of ['rider', 'restaurant', 'customer'] as const) {
     app.get(`/test/${role}`, { onRequest: requireRole(role) }, (request) => request.user);
@@ -29,7 +36,6 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   await pool.end();
-  await database.drop();
 });
 
 function createActors(body: object) {
@@ -121,11 +127,15 @@ test.each([
 
 test('a database failure halfway creates nobody', async () => {
   // Restaurants are saved last, after customers and riders.
-  await pool.query('DROP TABLE restaurants');
-  const response = await createActors(REQUEST);
-  expect(response.statusCode).toBe(500);
-  expect(response.json().error.code).toBe('INTERNAL_ERROR');
-  expect(await countUsers()).toBe(0);
+  await pool.query('ALTER TABLE restaurants RENAME TO hidden_restaurants');
+  try {
+    const response = await createActors(REQUEST);
+    expect(response.statusCode).toBe(500);
+    expect(response.json().error.code).toBe('INTERNAL_ERROR');
+    expect(await countUsers()).toBe(0);
+  } finally {
+    await pool.query('ALTER TABLE hidden_restaurants RENAME TO restaurants');
+  }
 });
 
 test('losing the connection inside a transaction does not stop the app', async () => {

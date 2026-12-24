@@ -12,6 +12,8 @@ const settingsSchema = z.object({
   JWT_SECRET: z.string().min(32),
   // Turns on the test hooks, which give tokens to anyone. Off unless someone switches it on.
   EVAL_ENABLED: z.stringbool().default(false),
+  // The password of the test accounts in the README. Without it, no test accounts are created.
+  DEMO_PASSWORD: z.string().min(8).optional(),
 });
 
 export type Config = z.infer<typeof settingsSchema>;

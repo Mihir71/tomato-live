@@ -1,5 +1,6 @@
 import { buildApp, registerRoutes } from './app.ts';
 import { loadConfig } from './config.ts';
+import { saveDemoAccounts } from './demo-accounts.ts';
 import { createPool, migrate } from './postgres.ts';
 import { connectRedis } from './redis.ts';
 
@@ -12,6 +13,7 @@ const app = buildApp(config);
 // If anything below fails, Node prints the error and exits with code 1.
 await migrate(config.DATABASE_URL);
 const pool = createPool(config.DATABASE_URL, app.log);
+if (config.DEMO_PASSWORD) await saveDemoAccounts(pool, config.DEMO_PASSWORD);
 const redis = await connectRedis(config.REDIS_URL, app.log);
 registerRoutes(app, config, pool);
 
