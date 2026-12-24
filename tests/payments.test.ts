@@ -10,6 +10,7 @@ import { createToken } from '../src/auth.ts';
 import { createPool, migrate } from '../src/postgres.ts';
 import { signWebhook } from '../src/webhook-signature.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
+import { unusedRedis } from './unused-redis.ts';
 
 const SECRET = 'a-webhook-secret-for-the-tests';
 
@@ -39,7 +40,7 @@ beforeAll(async () => {
   await migrate(database.url);
   app = buildApp({ JWT_SECRET: 'a-secret-used-only-in-the-tests-123' }, { logger: false });
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: SECRET }, pool);
+  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: SECRET }, pool, unusedRedis);
   app.post('/echo', (request) => request.body);
 });
 

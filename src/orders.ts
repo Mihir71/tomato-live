@@ -60,7 +60,7 @@ export const orderSchema = z.object({
   rider_id: z.string().nullable(),
   // Without the limits for new orders, so changing a limit never makes an old order unreadable.
   items: z.array(z.object({ name: z.string(), price: z.number(), quantity: z.number() })),
-  drop: locationSchema,
+  drop: z.object({ lat: z.number(), lng: z.number() }),
   created_at: z.string(),
 });
 

@@ -16,6 +16,9 @@ declare module '@fastify/jwt' {
 const TOKEN_LIFETIME = '7d';
 const ALGORITHM = 'HS256';
 
+// Makes /docs send the token after Authorize.
+export const NEEDS_TOKEN = [{ token: [] }];
+
 export function registerAuth(app: FastifyInstance, secret: string): void {
   app.register(jwt, {
     secret,

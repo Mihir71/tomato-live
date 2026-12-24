@@ -2,6 +2,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
+import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { registerAuth } from './auth.ts';
 import type { Config } from './config.ts';
@@ -11,6 +12,7 @@ import { healthRoutes } from './health.ts';
 import { loginRoutes } from './login.ts';
 import { orderRoutes } from './order-routes.ts';
 import { paymentRoutes } from './payment-routes.ts';
+import { riderLocationRoutes } from './rider-location-routes.ts';
 
 // Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
 const DEFAULT_OPTIONS: FastifyServerOptions = {
@@ -46,14 +48,16 @@ export function buildApp(
   return app;
 }
 
-// Adds the routes that need the database. The pool logs through the app, so the app is built first.
+// Adds the routes that need Postgres or Redis. Both connections log through the app, so the app is built first.
 export function registerRoutes(
   app: FastifyInstance,
   config: Pick<Config, 'EVAL_ENABLED' | 'PAYMENT_WEBHOOK_SECRET'>,
   pool: Pool,
+  redis: Redis,
 ): void {
   app.register(loginRoutes, { pool });
   app.register(orderRoutes, { pool });
   app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
+  app.register(riderLocationRoutes, { redis });
   if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }

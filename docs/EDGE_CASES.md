@@ -21,7 +21,7 @@ A case is closed only when the last column names a passing test.
 | 15 | 3 | Amount differs from total | Rejected, order stays unpaid | `tests/payments.test.ts`: an amount of ... for an order of 241 gives 422 |
 | 16 | 3 | Payment arrives for a cancelled order | Recorded, order not revived, refund due | `tests/payments.test.ts`: a payment for a cancelled order is recorded, but does not bring the order back |
 | 17 | 3 | Restaurant accepts an unpaid order | 409 | `tests/payments.test.ts`: the restaurant can accept an order only after it is paid |
-| 18 | 4 | Coordinates out of range | 400 | |
+| 18 | 4 | Coordinates out of range | 400 | `tests/rider-locations.test.ts`: a wrong position is refused |
 | 19 | 4 | Rider silent for 60 seconds | Offline, gets no offers | |
 | 20 | 5 | Two workers dispatch one order | One pending offer | |
 | 21 | 5 | Many orders compete for one rider | Never above capacity | |
@@ -42,7 +42,7 @@ A case is closed only when the last column names a passing test.
 | 36 | 7 | Prompt injection in the question | Tools stay limited to own order | |
 | 37 | 8 | Graders' simulator load | Never rate limited | |
 | 38 | 0 | `PORT` is empty, not a number, or outside 1-65535 | App refuses to start and names the setting | `tests/config.test.ts`: refuses PORT "..." and names the setting |
-| 39 | 0 | Redis accepts the connection at startup but never answers | App stops after 10 s with a clear log line | `tests/databases.test.ts`: connecting fails when Redis accepts the connection but never answers |
+| 39 | 0 | Redis accepts the connection at startup but never answers | App stops after a few seconds with a clear log line | `tests/databases.test.ts`: connecting fails when Redis accepts the connection but never answers |
 | 40 | 0 | Neon closes an idle connection | App survives and reconnects | `tests/databases.test.ts`: the pool recovers after Postgres drops its connection |
 | 41 | 0 | Two copies of the app run migrations at once | Each migration runs once | `tests/databases.test.ts`: migrations are safe to repeat and to start twice at once |
 | 42 | 0 | Redis goes silent while the app is running | Connection is dropped after 10 s and reopened | `tests/databases.test.ts`: Redis reconnects when a working connection goes silent |
@@ -69,3 +69,8 @@ A case is closed only when the last column names a passing test.
 | 63 | 3 | Payment and cancelling arrive together | Order cancelled, full refund due | `tests/payments.test.ts`: when payment and cancelling arrive together, the refund is always due |
 | 64 | 3 | An order is paid twice | Second payment is due back | `tests/payments.test.ts`: a second payment for the same order is due back |
 | 65 | 3 | The provider sends another event, such as a failed payment | 200, nothing changes | `tests/payments.test.ts`: another event ... is answered with 200 and changes nothing |
+| 66 | 4 | A rider sends a position for another rider | 403, nothing saved | `tests/rider-locations.test.ts`: nobody can send a position for another rider |
+| 67 | 4 | A place too close to the poles for Redis | 400, for riders, orders and restaurants | `tests/rider-locations.test.ts`: latitude Redis cannot store |
+| 68 | 4 | Redis is silent while riders send positions | 503 within a few seconds | `tests/rider-locations.test.ts`: when Redis stays silent, a position gets 503 within a few seconds |
+| 69 | 4 | Redis is down for a long time | 503 at once, nothing piles up in memory, works again by itself | `tests/rider-locations.test.ts`: without Redis a position gets 503 and is not kept in memory |
+| 70 | 4 | A limit for new orders changes | Old orders stay readable | `tests/orders.test.ts`: an old order stays readable when its place is outside the limits for new orders |

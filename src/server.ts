@@ -20,7 +20,7 @@ process.once('SIGINT', () => shutDown(app));
 await migrate(config.DATABASE_URL);
 const pool = createPool(config.DATABASE_URL, app.log);
 if (config.DEMO_PASSWORD) await saveDemoAccounts(pool, config.DEMO_PASSWORD);
-await connectRedis(config.REDIS_URL, app.log);
-registerRoutes(app, config, pool);
+const redis = await connectRedis(config.REDIS_URL, app.log);
+registerRoutes(app, config, pool, redis);
 
 await app.listen({ host: HOST, port: config.PORT });

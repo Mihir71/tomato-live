@@ -1,7 +1,7 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { requireRole } from './auth.ts';
+import { NEEDS_TOKEN, requireRole } from './auth.ts';
 import { AppError, errorResponseSchema } from './errors.ts';
 import {
   changeStatus,
@@ -12,9 +12,6 @@ import {
   orderSchema,
   readOrder,
 } from './orders.ts';
-
-// Makes /docs send the token after Authorize.
-const NEEDS_TOKEN = [{ token: [] }];
 
 export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { pool }, done) => {
   app.post(

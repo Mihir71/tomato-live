@@ -6,6 +6,7 @@ import { buildApp, registerRoutes } from '../src/app.ts';
 import { createToken } from '../src/auth.ts';
 import { createPool, migrate } from '../src/postgres.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
+import { unusedRedis } from './unused-redis.ts';
 
 type Actor = { id: string; token: string };
 
@@ -25,7 +26,7 @@ beforeAll(async () => {
   await migrate(database.url);
   app = buildApp({ JWT_SECRET: 'a-secret-used-only-in-the-tests-123' }, { logger: false });
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool);
+  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis);
 });
 
 afterAll(async () => {
@@ -458,4 +459,12 @@ test('a status change that cannot write its history is undone', async () => {
     await pool.query('ALTER TABLE hidden_order_events RENAME TO order_events');
   }
   expect((await readOrder(id, customer.token)).json().status).toBe('PLACED');
+});
+
+test('an old order stays readable when its place is outside the limits for new orders', async () => {
+  const orderId = (await placeOrder()).json().id;
+  await pool.query('UPDATE orders SET drop_lat = 86 WHERE id = $1', [orderId]);
+  const response = await readOrder(orderId, customer.token);
+  expect(response.statusCode).toBe(200);
+  expect(response.json().drop.lat).toBe(86);
 });

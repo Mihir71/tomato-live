@@ -7,6 +7,7 @@ import { saveDemoAccounts } from '../src/demo-accounts.ts';
 import { hashPassword } from '../src/passwords.ts';
 import { createPool, migrate } from '../src/postgres.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
+import { unusedRedis } from './unused-redis.ts';
 
 const PASSWORD = 'password-used-only-in-the-tests';
 const WRONG_LOGIN = { error: { code: 'INVALID_LOGIN', message: 'Wrong email or password' } };
@@ -26,7 +27,7 @@ beforeAll(async () => {
     { logger: { level: 'trace', stream: { write: (line: string) => logLines.push(line) } } },
   );
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool);
+  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis);
   // Routes that exist only in this test, to check the tokens.
   for (const role of ['customer', 'restaurant', 'rider', 'admin'] as const) {
     app.get(`/test/${role}`, { onRequest: requireRole(role) }, (request) => request.user);

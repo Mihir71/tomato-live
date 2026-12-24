@@ -238,3 +238,17 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - The first fix for that made the errors of a wrong payment message blame the wrong field. Now the type is looked at first, and a payment has only its own rules.
 
 **Checked:** in a storm of 1,381 mixed requests over 300 orders, no unpaid order was accepted and every refund was right.
+
+## Part 4, step 1: save rider positions (25 Dec)
+
+**Built:** a rider sends a position to `POST /api/riders/:id/location`. Redis keeps only the latest position and its time.
+
+**Why Redis:** by our estimate a big city sends about 840 positions a second, and each one is useless 5 seconds later. Postgres is kept for things we must not lose.
+
+**Mistakes found and fixed in the review:**
+- We gave up on Redis after 2 seconds, but the Redis library kept every failed command in memory, to send it later. In a long outage at big-city traffic, the app ran out of memory after about 2 minutes. Now a command fails at once while Redis is disconnected.
+- Redis cannot store places close to the poles, so we lowered the latitude limit. The same rule also checked our answers, so an old order beyond the new limit gave a 500. Answers no longer use the limits for new orders.
+
+**Learned:** when something we depend on is down, fail quickly and keep nothing waiting.
+
+**Checked:** at 800 positions a second with Redis refused for 48 seconds, memory stayed flat at 27 MB.
