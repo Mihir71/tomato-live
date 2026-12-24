@@ -15,8 +15,8 @@ A case is closed only when the last column names a passing test.
 | 9 | 2 | Same key used by two customers | Two separate orders | `tests/orders.test.ts`: two customers can use the same key |
 | 10 | 2 | Illegal or backward transition | 409, nothing changes | `tests/orders.test.ts`: of all 120 combinations only the ten legal steps work, and the others change nothing |
 | 11 | 2 | Cancel after pickup | 409 | `tests/orders.test.ts`: of all 120 combinations only the ten legal steps work, and the others change nothing |
-| 12 | 3 | Forged signature or changed body | 401 | |
-| 13 | 3 | Timestamp older than 5 minutes | 401 | |
+| 12 | 3 | Forged signature or changed body | 401 | `tests/payments.test.ts`: another secret, a changed amount and one added space give 401 |
+| 13 | 3 | Timestamp older than 5 minutes | 401 | `tests/payments.test.ts`: a message from 6 minutes ago gives 401 |
 | 14 | 3 | Same event id twice, also in parallel | One effect | |
 | 15 | 3 | Amount differs from total | Rejected, order stays unpaid | |
 | 16 | 3 | Payment arrives for a cancelled order | Recorded, order not revived | |
@@ -64,3 +64,4 @@ A case is closed only when the last column names a passing test.
 | 58 | 2 | Customer cancels while the restaurant accepts | Exactly one wins, the other gets 409 | `tests/orders.test.ts`: when the customer cancels while the restaurant accepts, exactly one of them wins |
 | 59 | 2 | Another customer or restaurant cancels an order | 403, nothing changes | `tests/orders.test.ts`: strangers cannot cancel an order |
 | 60 | 2 | The app is stopped while a request runs on a connection the client keeps open | The request gets its answer, then the app stops | `tests/shutdown.test.ts`: a running request is finished before the app stops |
+| 61 | 3 | An unsigned message is sent as another content type, or with no body | 401, nothing is read | `tests/payments.test.ts`: another content type or no body does not get around the signature |

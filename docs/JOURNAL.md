@@ -201,3 +201,14 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - One test tried 120 combinations one after another and took 5 seconds. They now run together in 0.6 seconds.
 
 **Measured:** 60 clients sent orders while the app was stopped, four times. All of the roughly 2,200 orders answered with 201 in each run were in the database. The app stopped in about 1 second.
+
+## Part 3, step 1: is the payment message real? (25 Dec)
+
+**Built:** `POST /api/payments/webhook` checks the signature of every message.
+
+**Why this way:**
+- The signature is calculated from the exact bytes that were sent. JSON that is read and written again can differ by a space, so the check runs on the raw body, before anything is parsed.
+- The time is part of the signed text, and messages older than 5 minutes are refused. A copied message cannot be sent again later with a new time.
+- Signatures are compared in constant time, so the response time gives no hint about how much of a guess was right.
+
+**Checked:** the signature equals the one OpenSSL calculates. Weakening the check in four ways makes a test fail each time.

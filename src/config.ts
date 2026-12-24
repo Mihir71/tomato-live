@@ -10,6 +10,8 @@ const settingsSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: ANY_HOST, error: 'Must be a redis:// or rediss:// address' }),
   // Signs the login tokens. Anyone who knows it can pretend to be any user.
   JWT_SECRET: z.string().min(32),
+  // Shared with the payment provider. Anyone who knows it can mark an order as paid.
+  PAYMENT_WEBHOOK_SECRET: z.string().min(16),
   // Turns on the test hooks, which give tokens to anyone. Off unless someone switches it on.
   EVAL_ENABLED: z.stringbool().default(false),
   // The password of the test accounts in the README. Without it, no test accounts are created.

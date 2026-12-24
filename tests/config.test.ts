@@ -5,6 +5,7 @@ const VALID_SETTINGS = {
   DATABASE_URL: 'postgresql://user:hidden-password@localhost/app',
   REDIS_URL: 'redis://localhost:6379',
   JWT_SECRET: 'a-secret-used-only-in-the-tests-123',
+  PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests',
 };
 
 test('uses port 3000 when PORT is not set', () => {
@@ -20,7 +21,7 @@ test.each(['', ' ', 'abc', '0', '-1', '65536', '3000.5'])('refuses PORT "%s" and
 });
 
 test('names every missing setting', () => {
-  expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL.*JWT_SECRET/);
+  expect(() => loadConfig({})).toThrow(/DATABASE_URL.*REDIS_URL.*JWT_SECRET.*PAYMENT_WEBHOOK_SECRET/);
 });
 
 test('refuses database addresses without a host', () => {
@@ -38,6 +39,11 @@ test('refuses a token secret shorter than 32 characters without showing it', () 
   expect(() => loadConfig({ ...VALID_SETTINGS, JWT_SECRET: shortSecret })).toThrow(/JWT_SECRET/);
   expect(() => loadConfig({ ...VALID_SETTINGS, JWT_SECRET: shortSecret })).not.toThrow(shortSecret);
   expect(loadConfig({ ...VALID_SETTINGS, JWT_SECRET: 'x'.repeat(32) }).JWT_SECRET).toHaveLength(32);
+});
+
+test('refuses a short payment secret without showing it', () => {
+  expect(() => loadConfig({ ...VALID_SETTINGS, PAYMENT_WEBHOOK_SECRET: 'only-15-letters' })).toThrow(/PAYMENT_WEBHOOK_SECRET/);
+  expect(() => loadConfig({ ...VALID_SETTINGS, PAYMENT_WEBHOOK_SECRET: 'only-15-letters' })).not.toThrow(/only-15-letters/);
 });
 
 test('the test hooks are off unless EVAL_ENABLED is true', () => {

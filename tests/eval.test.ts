@@ -25,7 +25,7 @@ afterAll(() => database.drop());
 beforeEach(async () => {
   app = buildApp({ JWT_SECRET }, { logger: false });
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: true }, pool);
+  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool);
   await pool.query('TRUNCATE users CASCADE');
   // Routes that exist only in this test, to check the tokens.
   for (const role of ['rider', 'restaurant', 'customer'] as const) {
@@ -171,7 +171,7 @@ test('the database refuses a rider with too many or fewer than zero orders', asy
 
 test('the endpoint does not exist when EVAL_ENABLED is false', async () => {
   const appWithoutEval = buildApp({ JWT_SECRET }, { logger: false });
-  registerRoutes(appWithoutEval, { EVAL_ENABLED: false }, pool);
+  registerRoutes(appWithoutEval, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool);
   try {
     const response = await appWithoutEval.inject({ method: 'POST', url: '/api/eval/actors', payload: REQUEST });
     expect(response.statusCode).toBe(404);

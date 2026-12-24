@@ -26,7 +26,7 @@ beforeAll(async () => {
     { logger: { level: 'trace', stream: { write: (line: string) => logLines.push(line) } } },
   );
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: false }, pool);
+  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool);
   // Routes that exist only in this test, to check the tokens.
   for (const role of ['customer', 'restaurant', 'rider', 'admin'] as const) {
     app.get(`/test/${role}`, { onRequest: requireRole(role) }, (request) => request.user);

@@ -25,7 +25,7 @@ beforeAll(async () => {
   await migrate(database.url);
   app = buildApp({ JWT_SECRET: 'a-secret-used-only-in-the-tests-123' }, { logger: false });
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: true }, pool);
+  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool);
 });
 
 afterAll(async () => {
