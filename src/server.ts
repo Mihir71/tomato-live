@@ -1,4 +1,4 @@
-import { buildApp } from './app.ts';
+import { buildApp, registerRoutes } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createPool, migrate } from './postgres.ts';
 import { connectRedis } from './redis.ts';
@@ -13,6 +13,7 @@ const app = buildApp(config);
 await migrate(config.DATABASE_URL);
 const pool = createPool(config.DATABASE_URL, app.log);
 const redis = await connectRedis(config.REDIS_URL, app.log);
+registerRoutes(app, config, pool);
 
 async function shutDown(): Promise<void> {
   // Finish the requests already running before closing the connections they use.

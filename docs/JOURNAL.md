@@ -116,3 +116,16 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - 401 means "we do not know who you are". 403 means "we know you, but you may not do this".
 - The accepted signing method must be fixed. Without that line, a token signed with our secret but another method (HS512) was accepted.
 - A test that expects "refused" can pass for the wrong reason. So one test first proves that a correct handmade token is accepted.
+
+## Part 1, step 2: test users for the graders
+
+**Built:** `POST /api/eval/actors`, the `riders` and `restaurants` tables, the `EVAL_ENABLED` switch, and `inTransaction`, which saves several changes together or not at all.
+
+**Why this way:**
+- One insert per role, however many users are asked for. 3,000 users took about 0.15 seconds on the laptop. One query per user would mean 3,000 trips to Neon.
+- Restaurants stand exactly at the `near` point, because the answer has no place for their position and the nearest rider must be predictable.
+- The endpoint gives tokens to anyone, so it is off unless `EVAL_ENABLED` is true.
+
+**Mistake made and fixed:** a flag in `inTransaction` looked unnecessary, so it was removed to keep the code short. A test with exact timing then showed that a dying connection could go back to the pool and break the next request. The flag is back, and a test now protects it.
+
+**Learned:** the pool notices most dead connections by itself, but not one that dies at the moment of the ROLLBACK.

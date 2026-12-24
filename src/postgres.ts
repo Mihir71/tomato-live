@@ -16,7 +16,33 @@ export function createPool(databaseUrl: string, log: FastifyBaseLogger): pg.Pool
   // The pool replaces the lost connection by itself.
   // Log only the reason: the error object also carries the database address and connection keys.
   pool.on('error', (error) => log.warn({ reason: error.message }, 'Postgres closed an idle connection'));
+  // The same for a connection that is lost while a request uses it. The request's own query already fails with the reason.
+  pool.on('connect', (client) => client.on('error', () => {}));
   return pool;
+}
+
+// Runs several queries so that all of them are saved or none are.
+export async function inTransaction<Result>(
+  pool: pg.Pool,
+  work: (client: pg.PoolClient) => Promise<Result>,
+): Promise<Result> {
+  const client = await pool.connect();
+  let rollbackFailed = false;
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    // On a lost connection this fails too, but Postgres undoes unfinished work by itself. Report the first error.
+    await client.query('ROLLBACK').catch(() => {
+      rollbackFailed = true;
+    });
+    throw error;
+  } finally {
+    // Back to the pool, or closed if it could not even roll back, so the next request never gets a dying connection.
+    client.release(rollbackFailed);
+  }
 }
 
 // Runs the .sql files that have not run yet, in name order. All of them succeed or none do.

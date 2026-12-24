@@ -39,3 +39,10 @@ test('refuses a token secret shorter than 32 characters without showing it', () 
   expect(() => loadConfig({ ...VALID_SETTINGS, JWT_SECRET: shortSecret })).not.toThrow(shortSecret);
   expect(loadConfig({ ...VALID_SETTINGS, JWT_SECRET: 'x'.repeat(32) }).JWT_SECRET).toHaveLength(32);
 });
+
+test('the test hooks are off unless EVAL_ENABLED is true', () => {
+  expect(loadConfig(VALID_SETTINGS).EVAL_ENABLED).toBe(false);
+  expect(loadConfig({ ...VALID_SETTINGS, EVAL_ENABLED: 'false' }).EVAL_ENABLED).toBe(false);
+  expect(loadConfig({ ...VALID_SETTINGS, EVAL_ENABLED: 'true' }).EVAL_ENABLED).toBe(true);
+  expect(() => loadConfig({ ...VALID_SETTINGS, EVAL_ENABLED: 'maybe' })).toThrow(/EVAL_ENABLED/);
+});

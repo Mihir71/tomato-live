@@ -4,42 +4,35 @@ import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, afterEach, expect, test } from 'vitest';
+import type pg from 'pg';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import { createPool, migrate } from '../src/postgres.ts';
 import { connectRedis } from '../src/redis.ts';
+import { createTestDatabase, type TestDatabase } from './test-database.ts';
 
-// The local databases from docker-compose.yml. Fixed here so tests can never touch a live one.
-const POSTGRES_SERVER = 'postgresql://tomato:tomato@localhost:5433';
+// The local Redis from docker-compose.yml. Fixed here so tests can never touch a live one.
 const REDIS_URL = 'redis://localhost:6379';
 
 const APP_CONFIG = { JWT_SECRET: 'a-secret-used-only-in-the-tests-123' };
 
 const { log } = buildApp(APP_CONFIG, { logger: false });
-const admin = new pg.Client(`${POSTGRES_SERVER}/tomato`);
-let databaseName: string;
-let databaseUrl: string;
+let database: TestDatabase;
 let pool: pg.Pool;
-
-beforeAll(() => admin.connect());
-afterAll(() => admin.end());
 
 // Every test gets its own empty database.
 beforeEach(async () => {
-  databaseName = `test_${randomUUID().replaceAll('-', '')}`;
-  databaseUrl = `${POSTGRES_SERVER}/${databaseName}`;
-  await admin.query(`CREATE DATABASE ${databaseName}`);
-  pool = createPool(databaseUrl, log);
+  database = await createTestDatabase();
+  pool = createPool(database.url, log);
 });
 
 afterEach(async () => {
   await pool.end();
-  await admin.query(`DROP DATABASE ${databaseName}`);
+  await database.drop();
 });
 
 test('Postgres connects and users can have only the four roles', async () => {
-  await migrate(databaseUrl);
+  await migrate(database.url);
   const { rows } = await pool.query(
     "INSERT INTO users (role) VALUES ('customer'), ('restaurant'), ('rider'), ('admin') RETURNING id, role",
   );
@@ -49,10 +42,14 @@ test('Postgres connects and users can have only the four roles', async () => {
 });
 
 test('migrations are safe to repeat and to start twice at once', async () => {
-  await Promise.all([migrate(databaseUrl), migrate(databaseUrl)]);
-  await migrate(databaseUrl);
+  await Promise.all([migrate(database.url), migrate(database.url)]);
+  await migrate(database.url);
   const { rows } = await pool.query('SELECT name FROM schema_migrations ORDER BY name');
-  expect(rows).toEqual([{ name: '001_users.sql' }, { name: '002_admin_role.sql' }]);
+  expect(rows.map((row) => row.name)).toEqual([
+    '001_users.sql',
+    '002_admin_role.sql',
+    '003_riders_restaurants.sql',
+  ]);
 });
 
 test('a broken migration leaves nothing behind', async () => {
@@ -60,7 +57,7 @@ test('a broken migration leaves nothing behind', async () => {
   try {
     await writeFile(join(folder, '001_good.sql'), 'CREATE TABLE good (id int);');
     await writeFile(join(folder, '002_bad.sql'), 'CREATE TABLE bad (id nonsense);');
-    await expect(migrate(databaseUrl, pathToFileURL(folder + sep))).rejects.toThrow(/nonsense/);
+    await expect(migrate(database.url, pathToFileURL(folder + sep))).rejects.toThrow(/nonsense/);
   } finally {
     await rm(folder, { recursive: true });
   }
@@ -71,23 +68,23 @@ test('a broken migration leaves nothing behind', async () => {
 test('a dropped connection is logged without the database address or connection keys', async () => {
   const logLines: string[] = [];
   const app = buildApp(APP_CONFIG, { logger: { stream: { write: (line: string) => logLines.push(line) } } });
-  const loggedPool = createPool(databaseUrl, app.log);
+  const loggedPool = createPool(database.url, app.log);
   try {
     const { rows } = await loggedPool.query('SELECT pg_backend_pid() AS pid');
     const connectionLost = new Promise((resolve) => loggedPool.once('error', resolve));
-    await admin.query('SELECT pg_terminate_backend($1)', [rows[0].pid]);
+    await database.admin.query('SELECT pg_terminate_backend($1)', [rows[0].pid]);
     await connectionLost;
   } finally {
     await loggedPool.end();
   }
   expect(logLines.join()).toContain('Postgres closed an idle connection');
-  expect(logLines.join()).not.toMatch(new RegExp(`${databaseName}|secretKey`));
+  expect(logLines.join()).not.toMatch(new RegExp(`${database.name}|secretKey`));
 });
 
 test('the pool recovers after Postgres drops its connection', async () => {
   const { rows } = await pool.query('SELECT pg_backend_pid() AS pid');
   const connectionLost = new Promise((resolve) => pool.once('error', resolve));
-  await admin.query('SELECT pg_terminate_backend($1)', [rows[0].pid]);
+  await database.admin.query('SELECT pg_terminate_backend($1)', [rows[0].pid]);
   await connectionLost;
   expect((await pool.query('SELECT 1 AS alive')).rows).toEqual([{ alive: 1 }]);
 });

@@ -2,9 +2,11 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
+import type { Pool } from 'pg';
 import { registerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { registerErrorHandling } from './errors.ts';
+import { evalRoutes } from './eval.ts';
 import { healthRoutes } from './health.ts';
 
 // Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
@@ -39,4 +41,9 @@ export function buildApp(
 
   app.register(healthRoutes);
   return app;
+}
+
+// Adds the routes that need the database. The pool logs through the app, so the app is built first.
+export function registerRoutes(app: FastifyInstance, config: Pick<Config, 'EVAL_ENABLED'>, pool: Pool): void {
+  if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }

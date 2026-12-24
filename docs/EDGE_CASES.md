@@ -8,7 +8,7 @@ A case is closed only when the last column names a passing test.
 | 2 | 1 | Valid token, wrong role | 403 | `tests/auth.test.ts`: a route for restaurants and admins answers a ... with ... |
 | 3 | 1 | Customer reads another customer's order | Refused, no data leaked | |
 | 4 | 1 | Rider sends location or accepts as another rider | 403 | |
-| 5 | 1 | Eval endpoint with its flag off | 404 | |
+| 5 | 1 | Eval endpoint with its flag off | 404 | `tests/eval.test.ts`: the endpoint does not exist when EVAL_ENABLED is false |
 | 6 | 2 | Same idempotency key, same body, in parallel | One order, same response | |
 | 7 | 2 | Same key, different body | 422 | |
 | 8 | 2 | Missing key | 400 | |
@@ -49,3 +49,5 @@ A case is closed only when the last column names a passing test.
 | 43 | 0 | Postgres connection error is logged | Only the reason, no address or keys | `tests/databases.test.ts`: a dropped connection is logged without the database address or connection keys |
 | 44 | 2 | Postgres is frozen during shutdown, once routes use it | App still stops within a time limit | |
 | 45 | 1 | `JWT_SECRET` is missing or shorter than 32 characters | App refuses to start, names the setting, never shows the value | `tests/config.test.ts`: refuses a token secret shorter than 32 characters without showing it |
+| 46 | 1 | The database fails halfway through a transaction | Nothing is saved, the app keeps running | `tests/eval.test.ts`: a database failure halfway creates nobody; losing the connection inside a transaction does not stop the app |
+| 47 | 1 | A connection dies while a failed transaction is being undone | It is closed, so the next request never gets it | `tests/eval.test.ts`: a connection goes back to the pool only if it could roll back |

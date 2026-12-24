@@ -10,6 +10,8 @@ const settingsSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/, hostname: ANY_HOST, error: 'Must be a redis:// or rediss:// address' }),
   // Signs the login tokens. Anyone who knows it can pretend to be any user.
   JWT_SECRET: z.string().min(32),
+  // Turns on the test hooks, which give tokens to anyone. Off unless someone switches it on.
+  EVAL_ENABLED: z.stringbool().default(false),
 });
 
 export type Config = z.infer<typeof settingsSchema>;
