@@ -173,3 +173,14 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 **Mistake found and fixed:** the code was broken on purpose in three ways to check the tests. One break was not noticed: looking up a key without checking whose it is, which could show a customer someone else's order. The code was right, but no test protected it. Now one does.
 
 **Measured:** 20 rounds of 50 equal requests at once made exactly 20 orders, 1,000 requests in 2.2 seconds on the laptop.
+
+## Part 2, step 3: status changes (25 Dec)
+
+**Built:** `POST /api/orders/:id/status`. An order moves only PLACED, ACCEPTED, READY, PICKED_UP, DELIVERED, one step at a time.
+
+**Why this way:**
+- One small table in the code says, for each new status, which status it may follow and who may set it. There is no long chain of ifs.
+- The order's row is locked while it changes. A second change waits, then sees the new status and gets 409.
+- The status and its history row are saved in one transaction.
+
+**Checked:** all 24 combinations of old and new status; only the four legal ones work. Removing the lock, the person check or the step check on purpose makes a test fail each time.

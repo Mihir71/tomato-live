@@ -83,6 +83,7 @@ test('a customer places an order and reads the same order back', async () => {
     total: 301,
     customer_id: customer.id,
     restaurant_id: restaurant.id,
+    rider_id: null,
     items,
     drop: DROP,
     created_at: expect.stringMatching(/Z$/),
@@ -280,8 +281,124 @@ test('the database refuses an unknown status and a total of zero', async () => {
   await expect(pool.query('UPDATE orders SET total_paise = 0')).rejects.toThrow(/orders_total_paise_check/);
 });
 
-test('/docs sends the token for both order endpoints', async () => {
+test('/docs sends the token for every order endpoint', async () => {
   const { paths } = (await app.inject('/docs/json')).json();
   expect(paths['/api/orders'].post.security).toEqual([{ token: [] }]);
   expect(paths['/api/orders/{id}'].get.security).toEqual([{ token: [] }]);
+  expect(paths['/api/orders/{id}/status'].post.security).toEqual([{ token: [] }]);
+});
+
+function setStatus(orderId: string, status: string, token: string) {
+  return app.inject({
+    method: 'POST',
+    url: `/api/orders/${orderId}/status`,
+    headers: { authorization: `Bearer ${token}` },
+    payload: { status },
+  });
+}
+
+// Puts an order straight into a status, with the rider assigned. Dispatch will assign riders later.
+async function orderIn(status: string): Promise<string> {
+  const { id } = (await placeOrder()).json();
+  await pool.query('UPDATE orders SET status = $2, rider_id = $3 WHERE id = $1', [id, status, rider.id]);
+  return id;
+}
+
+async function history(orderId: string): Promise<object[]> {
+  const { rows } = await pool.query('SELECT status, actor_id FROM order_events WHERE order_id = $1 ORDER BY id', [
+    orderId,
+  ]);
+  return rows;
+}
+
+test('an order goes from placed to delivered, and its history shows who did each step', async () => {
+  const id = await orderIn('PLACED');
+  for (const [status, actor] of [
+    ['ACCEPTED', restaurant],
+    ['READY', restaurant],
+    ['PICKED_UP', rider],
+    ['DELIVERED', rider],
+  ] as const) {
+    const response = await setStatus(id, status, actor.token);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id, status, total: 241 });
+  }
+  expect(await history(id)).toEqual([
+    { status: 'PLACED', actor_id: customer.id },
+    { status: 'ACCEPTED', actor_id: restaurant.id },
+    { status: 'READY', actor_id: restaurant.id },
+    { status: 'PICKED_UP', actor_id: rider.id },
+    { status: 'DELIVERED', actor_id: rider.id },
+  ]);
+});
+
+const LEGAL_STEPS = ['PLACED ACCEPTED', 'ACCEPTED READY', 'READY PICKED_UP', 'PICKED_UP DELIVERED'];
+
+test('of all 24 combinations only the four legal steps work, and the others change nothing', async () => {
+  const worked: string[] = [];
+  for (const from of ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']) {
+    for (const to of ['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED']) {
+      const id = await orderIn(from);
+      const actor = to === 'ACCEPTED' || to === 'READY' ? restaurant : rider;
+      const response = await setStatus(id, to, actor.token);
+      if (response.statusCode === 200) {
+        worked.push(`${from} ${to}`);
+        continue;
+      }
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error.code).toBe('ILLEGAL_TRANSITION');
+      expect((await readOrder(id, customer.token)).json().status).toBe(from);
+      expect(await history(id)).toHaveLength(1);
+    }
+  }
+  expect(worked).toEqual(LEGAL_STEPS);
+});
+
+test('only the right person can change the status', async () => {
+  const adminToken = createToken(app, { id: randomUUID(), role: 'admin' });
+  const placed = await orderIn('PLACED');
+  for (const token of [customer.token, otherRestaurant.token, rider.token, adminToken]) {
+    expect((await setStatus(placed, 'ACCEPTED', token)).statusCode).toBe(403);
+  }
+  const ready = await orderIn('READY');
+  await pool.query('UPDATE orders SET rider_id = NULL WHERE id = $1', [ready]);
+  for (const token of [customer.token, restaurant.token, rider.token, adminToken]) {
+    expect((await setStatus(ready, 'PICKED_UP', token)).statusCode).toBe(403);
+  }
+  expect((await setStatus(placed, 'ACCEPTED', 'not-a-token')).statusCode).toBe(401);
+  expect((await readOrder(placed, customer.token)).json().status).toBe('PLACED');
+  expect((await readOrder(ready, customer.token)).json().status).toBe('READY');
+});
+
+test('20 equal changes at once: one works and the history gets one row', async () => {
+  const id = await orderIn('PLACED');
+  const responses = await Promise.all(Array.from({ length: 20 }, () => setStatus(id, 'ACCEPTED', restaurant.token)));
+  const codes = responses.map((response) => response.statusCode).sort();
+  expect(codes).toEqual([200, ...Array(19).fill(409)]);
+  expect(await history(id)).toHaveLength(2);
+});
+
+test('an unknown order gives 404 and an unknown status gives 400', async () => {
+  expect((await setStatus(randomUUID(), 'ACCEPTED', restaurant.token)).statusCode).toBe(404);
+  const id = await orderIn('PLACED');
+  for (const status of ['LOST', 'PLACED', 'accepted', '']) {
+    expect((await setStatus(id, status, restaurant.token)).statusCode).toBe(400);
+  }
+});
+
+test('the assigned rider can read the order', async () => {
+  const response = await readOrder(await orderIn('READY'), rider.token);
+  expect(response.statusCode).toBe(200);
+  expect(response.json().rider_id).toBe(rider.id);
+});
+
+test('a status change that cannot write its history is undone', async () => {
+  const id = await orderIn('PLACED');
+  await pool.query('ALTER TABLE order_events RENAME TO hidden_order_events');
+  try {
+    expect((await setStatus(id, 'ACCEPTED', restaurant.token)).statusCode).toBe(500);
+  } finally {
+    await pool.query('ALTER TABLE hidden_order_events RENAME TO order_events');
+  }
+  expect((await readOrder(id, customer.token)).json().status).toBe('PLACED');
 });

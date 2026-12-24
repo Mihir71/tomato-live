@@ -3,7 +3,15 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { requireRole } from './auth.ts';
 import { AppError, errorResponseSchema } from './errors.ts';
-import { canSeeOrder, createOrder, newOrderSchema, orderSchema, readOrder } from './orders.ts';
+import {
+  canSeeOrder,
+  changeStatus,
+  createOrder,
+  newOrderSchema,
+  nextStatusSchema,
+  orderSchema,
+  readOrder,
+} from './orders.ts';
 
 // Makes /docs send the token after Authorize.
 const NEEDS_TOKEN = [{ token: [] }];
@@ -61,6 +69,32 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
       if (!canSeeOrder(order, request.user)) throw new AppError(403, 'FORBIDDEN', 'This is not your order');
       return order;
     },
+  );
+
+  app.post(
+    '/api/orders/:id/status',
+    {
+      onRequest: requireRole('restaurant', 'rider'),
+      schema: {
+        summary: 'Move an order to its next status',
+        description:
+          'The restaurant sets ACCEPTED, then READY. The assigned rider sets PICKED_UP, then DELIVERED. ' +
+          'Any other step gives 409.',
+        tags: ['Orders'],
+        security: NEEDS_TOKEN,
+        params: z.object({ id: z.uuid() }),
+        body: z.object({ status: nextStatusSchema }),
+        response: {
+          200: orderSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    (request) => changeStatus(pool, request.params.id, request.body.status, request.user),
   );
   done();
 };

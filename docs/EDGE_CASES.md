@@ -13,7 +13,7 @@ A case is closed only when the last column names a passing test.
 | 7 | 2 | Same key, different body | 422 | `tests/orders.test.ts`: the same key with a different order gives 422 |
 | 8 | 2 | Missing key | 400 | `tests/orders.test.ts`: no Idempotency-Key gives 400 |
 | 9 | 2 | Same key used by two customers | Two separate orders | `tests/orders.test.ts`: two customers can use the same key |
-| 10 | 2 | Illegal or backward transition | 409, nothing changes | |
+| 10 | 2 | Illegal or backward transition | 409, nothing changes | `tests/orders.test.ts`: of all 24 combinations only the four legal steps work, and the others change nothing |
 | 11 | 2 | Cancel after pickup | 409 | |
 | 12 | 3 | Forged signature or changed body | 401 | |
 | 13 | 3 | Timestamp older than 5 minutes | 401 | |
@@ -59,3 +59,5 @@ A case is closed only when the last column names a passing test.
 | 53 | 2 | A name holds a null character, which Postgres cannot store | 400, not 500 | `tests/orders.test.ts`: a name Postgres cannot store gives 400 and saves nothing |
 | 54 | 2 | A limit for new orders is lowered later | Old orders stay readable | `tests/orders.test.ts`: an old order above the limits of today can still be read |
 | 55 | 2 | An order fails, then the customer tries again with the same key | The key still works | `tests/orders.test.ts`: a key can be used again after its order failed |
+| 56 | 2 | The same status change arrives many times at once | One works, the rest get 409, one history row | `tests/orders.test.ts`: 20 equal changes at once |
+| 57 | 2 | Another restaurant, or a rider who is not assigned, changes the status | 403, nothing changes | `tests/orders.test.ts`: only the right person can change the status |

@@ -6,6 +6,8 @@ CREATE TABLE orders (
   id            uuid             PRIMARY KEY DEFAULT gen_random_uuid(),
   customer_id   uuid             NOT NULL REFERENCES users (id),
   restaurant_id uuid             NOT NULL REFERENCES restaurants (id),
+  -- Empty until a rider has accepted the order.
+  rider_id      uuid             REFERENCES riders (id),
   status        order_status     NOT NULL DEFAULT 'PLACED',
   total_paise   integer          NOT NULL CHECK (total_paise > 0),
   drop_lat      double precision NOT NULL CHECK (drop_lat BETWEEN -90 AND 90),

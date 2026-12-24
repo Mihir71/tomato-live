@@ -13,6 +13,20 @@ const MAX_PRICE_IN_RUPEES = 10_000;
 
 const PAISE_PER_RUPEE = 100;
 
+const orderStatusSchema = z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']);
+type OrderStatus = z.infer<typeof orderStatusSchema>;
+
+export const nextStatusSchema = z.enum(['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED']);
+type NextStatus = z.infer<typeof nextStatusSchema>;
+
+// For each new status: the only status it may follow, and who may set it.
+const STATUS_STEPS: Record<NextStatus, { from: OrderStatus; setBy: 'restaurant' | 'rider' }> = {
+  ACCEPTED: { from: 'PLACED', setBy: 'restaurant' },
+  READY: { from: 'ACCEPTED', setBy: 'restaurant' },
+  PICKED_UP: { from: 'READY', setBy: 'rider' },
+  DELIVERED: { from: 'PICKED_UP', setBy: 'rider' },
+};
+
 const newOrderItemSchema = z.object({
   // Postgres cannot store the character \0 in text.
   name: z.string().trim().min(1).max(200).regex(/^[^\0]*$/, 'Must not contain a null character'),
@@ -29,10 +43,11 @@ export const newOrderSchema = z.object({
 
 export const orderSchema = z.object({
   id: z.string(),
-  status: z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']),
+  status: orderStatusSchema,
   total: z.number(),
   customer_id: z.string(),
   restaurant_id: z.string(),
+  rider_id: z.string().nullable(),
   // Without the limits for new orders, so changing a limit never makes an old order unreadable.
   items: z.array(z.object({ name: z.string(), price: z.number(), quantity: z.number() })),
   drop: locationSchema,
@@ -42,7 +57,7 @@ export const orderSchema = z.object({
 type NewOrder = z.infer<typeof newOrderSchema>;
 export type Order = z.infer<typeof orderSchema>;
 
-type OrderRow = Pick<Order, 'id' | 'status' | 'customer_id' | 'restaurant_id'> & {
+type OrderRow = Pick<Order, 'id' | 'status' | 'customer_id' | 'restaurant_id' | 'rider_id'> & {
   total_paise: number;
   drop_lat: number;
   drop_lng: number;
@@ -122,9 +137,39 @@ async function findRepeatedOrder(
   return earlierOrder.id;
 }
 
-export async function readOrder(pool: Pool, orderId: string): Promise<Order> {
-  const { rows } = await pool.query<OrderRow>(
-    `SELECT id, status, customer_id, restaurant_id, total_paise, drop_lat, drop_lng, created_at,
+// Moves an order one step forward and writes the step in its history.
+export async function changeStatus(pool: Pool, orderId: string, newStatus: NextStatus, user: User): Promise<Order> {
+  return inTransaction(pool, async (client) => {
+    // FOR UPDATE locks the order: a second change waits here, then sees the status the first one saved.
+    const { rows } = await client.query<Pick<Order, 'status' | 'restaurant_id' | 'rider_id'>>(
+      'SELECT status, restaurant_id, rider_id FROM orders WHERE id = $1 FOR UPDATE',
+      [orderId],
+    );
+    const order = rows[0];
+    if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'This order does not exist');
+
+    const step = STATUS_STEPS[newStatus];
+    const allowedUserId = step.setBy === 'restaurant' ? order.restaurant_id : order.rider_id;
+    if (user.id !== allowedUserId) {
+      throw new AppError(403, 'FORBIDDEN', `Only the ${step.setBy} of this order can set ${newStatus}`);
+    }
+    if (order.status !== step.from) {
+      throw new AppError(409, 'ILLEGAL_TRANSITION', `An order that is ${order.status} cannot become ${newStatus}`);
+    }
+
+    await client.query('UPDATE orders SET status = $2 WHERE id = $1', [orderId, newStatus]);
+    await client.query('INSERT INTO order_events (order_id, status, actor_id) VALUES ($1, $2, $3)', [
+      orderId,
+      newStatus,
+      user.id,
+    ]);
+    return readOrder(client, orderId);
+  });
+}
+
+export async function readOrder(database: Pool | PoolClient, orderId: string): Promise<Order> {
+  const { rows } = await database.query<OrderRow>(
+    `SELECT id, status, customer_id, restaurant_id, rider_id, total_paise, drop_lat, drop_lng, created_at,
             (SELECT json_agg(order_items ORDER BY line_number) FROM order_items WHERE order_id = orders.id) AS items
      FROM orders WHERE id = $1`,
     [orderId],
@@ -138,6 +183,7 @@ export async function readOrder(pool: Pool, orderId: string): Promise<Order> {
     total: row.total_paise / PAISE_PER_RUPEE,
     customer_id: row.customer_id,
     restaurant_id: row.restaurant_id,
+    rider_id: row.rider_id,
     items: row.items.map((item) => ({
       name: item.name,
       price: item.price_paise / PAISE_PER_RUPEE,
@@ -149,5 +195,5 @@ export async function readOrder(pool: Pool, orderId: string): Promise<Order> {
 }
 
 export function canSeeOrder(order: Order, user: User): boolean {
-  return user.role === 'admin' || user.id === order.customer_id || user.id === order.restaurant_id;
+  return user.role === 'admin' || [order.customer_id, order.restaurant_id, order.rider_id].includes(user.id);
 }
