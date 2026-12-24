@@ -19,8 +19,8 @@ A case is closed only when the last column names a passing test.
 | 13 | 3 | Timestamp older than 5 minutes | 401 | `tests/payments.test.ts`: a message from 6 minutes ago gives 401 |
 | 14 | 3 | Same event id twice, also in parallel | One effect | `tests/payments.test.ts`: the same event 20 times at once is saved once, and every sender gets 200 |
 | 15 | 3 | Amount differs from total | Rejected, order stays unpaid | `tests/payments.test.ts`: an amount of ... for an order of 241 gives 422 |
-| 16 | 3 | Payment arrives for a cancelled order | Recorded, order not revived | |
-| 17 | 3 | Restaurant accepts an unpaid order | 409 | |
+| 16 | 3 | Payment arrives for a cancelled order | Recorded, order not revived, refund due | `tests/payments.test.ts`: a payment for a cancelled order is recorded, but does not bring the order back |
+| 17 | 3 | Restaurant accepts an unpaid order | 409 | `tests/payments.test.ts`: the restaurant can accept an order only after it is paid |
 | 18 | 4 | Coordinates out of range | 400 | |
 | 19 | 4 | Rider silent for 60 seconds | Offline, gets no offers | |
 | 20 | 5 | Two workers dispatch one order | One pending offer | |
@@ -66,3 +66,6 @@ A case is closed only when the last column names a passing test.
 | 60 | 2 | The app is stopped while a request runs on a connection the client keeps open | The request gets its answer, then the app stops | `tests/shutdown.test.ts`: a running request is finished before the app stops |
 | 61 | 3 | An unsigned message is sent as another content type, or with no body | 401, nothing is read | `tests/payments.test.ts`: another content type or no body does not get around the signature |
 | 62 | 3 | The database fails while a payment is saved, and the provider sends it again | 500 first, then saved once | `tests/payments.test.ts`: an event can be sent again after the database failed |
+| 63 | 3 | Payment and cancelling arrive together | Order cancelled, full refund due | `tests/payments.test.ts`: when payment and cancelling arrive together, the refund is always due |
+| 64 | 3 | An order is paid twice | Second payment is due back | `tests/payments.test.ts`: a second payment for the same order is due back |
+| 65 | 3 | The provider sends another event, such as a failed payment | 200, nothing changes | `tests/payments.test.ts`: another event ... is answered with 200 and changes nothing |

@@ -2,7 +2,7 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { AppError, errorResponseSchema } from './errors.ts';
-import { paymentEventSchema, recordPayment } from './payments.ts';
+import { PAYMENT_SUCCEEDED, paymentEventSchema, recordPayment } from './payments.ts';
 import { isSignatureValid } from './webhook-signature.ts';
 
 type Options = { pool: Pool; webhookSecret: string };
@@ -16,10 +16,10 @@ export const paymentRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, we
     '/api/payments/webhook',
     {
       // Runs before the body is checked against the schema, so nothing in an unsigned message is ever used.
-      preValidation: async (request) => {
+      preValidation: async (request, reply) => {
         const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
-        const signatureHeader = String(request.headers['x-signature']);
-        if (!isSignatureValid(rawBody, signatureHeader, webhookSecret)) {
+        const signatureHeader = request.headers['x-signature'];
+        if (typeof signatureHeader !== 'string' || !isSignatureValid(rawBody, signatureHeader, webhookSecret)) {
           throw new AppError(401, 'INVALID_SIGNATURE', 'The signature is missing, wrong or too old');
         }
         try {
@@ -27,6 +27,10 @@ export const paymentRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, we
         } catch {
           throw new AppError(400, 'BAD_REQUEST', 'The body is not valid JSON');
         }
+
+        // We do not use other events, such as a failed payment, so their data may look like anything.
+        const type = (request.body as { type?: unknown } | null)?.type;
+        if (typeof type === 'string' && type !== PAYMENT_SUCCEEDED) return reply.send({ received: true });
       },
       schema: {
         summary: 'Receive a payment event',

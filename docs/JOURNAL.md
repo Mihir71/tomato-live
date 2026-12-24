@@ -223,3 +223,18 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - The amount must equal the order's total exactly. If the database fails, the provider gets 500 and tries again later.
 
 **Mistake found and fixed:** the new test setup used one value as both an id and a text, which Postgres refuses, so every test in the file failed. The deliberate breaks were run again after the fix, because a file that always fails proves nothing.
+
+## Part 3, steps 3 to 5: accept only when paid, refunds due (25 Dec)
+
+**Built:** a restaurant can accept only a paid order. The order JSON shows `refund_due`. `npm run pay` pretends to be the payment provider.
+
+**Why this way:**
+- `refund_due` is calculated from the saved payments every time an order is read. It does not matter whether the payment or the cancelling came first, so the two cannot race.
+- A payment never changes the status. It only records money.
+- There is no real payment company, so refunds are shown but not sent.
+
+**Mistakes found and fixed in the review:**
+- Genuine messages of another type, such as a failed payment with other data, got 400. A real provider would have sent them again and again. Our test used the data of a successful payment, so it did not notice.
+- The first fix for that made the errors of a wrong payment message blame the wrong field. Now the type is looked at first, and a payment has only its own rules.
+
+**Checked:** in a storm of 1,381 mixed requests over 300 orders, no unpaid order was accepted and every refund was right.

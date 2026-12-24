@@ -82,6 +82,7 @@ test('a customer places an order and reads the same order back', async () => {
     status: 'PLACED',
     total: 301,
     paid: false,
+    refund_due: 0,
     customer_id: customer.id,
     restaurant_id: restaurant.id,
     rider_id: null,
@@ -299,10 +300,11 @@ function setStatus(orderId: string, status: string, token: string) {
   });
 }
 
-// Puts an order straight into a status, with the rider assigned. Dispatch will assign riders later.
+// Puts a paid order straight into a status, with the rider assigned. Dispatch will assign riders later.
 async function orderIn(status: string): Promise<string> {
   const { id } = (await placeOrder()).json();
   await pool.query('UPDATE orders SET status = $2, rider_id = $3 WHERE id = $1', [id, status, rider.id]);
+  await pool.query('INSERT INTO payments (event_id, order_id, amount_paise) VALUES ($1::text, $1::uuid, 24100)', [id]);
   return id;
 }
 

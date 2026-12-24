@@ -78,7 +78,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
       schema: {
         summary: 'Move an order to its next status, or cancel it',
         description:
-          'The restaurant sets ACCEPTED, then READY. The assigned rider sets PICKED_UP, then DELIVERED. ' +
+          'The restaurant sets ACCEPTED once the order is paid, then READY. The assigned rider sets PICKED_UP, then DELIVERED. ' +
           'CANCELLED can be set by the customer while PLACED, by the restaurant until READY, and by an admin until PICKED_UP. ' +
           'A status you may never set gives 403. One you may set, but not from the current status, gives 409.',
         tags: ['Orders'],

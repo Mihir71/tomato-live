@@ -53,6 +53,8 @@ export const orderSchema = z.object({
   status: orderStatusSchema,
   total: z.number(),
   paid: z.boolean(),
+  // In rupees. Money we received but may not keep: the order was cancelled, or it was paid twice.
+  refund_due: z.number(),
   customer_id: z.string(),
   restaurant_id: z.string(),
   rider_id: z.string().nullable(),
@@ -65,8 +67,9 @@ export const orderSchema = z.object({
 type NewOrder = z.infer<typeof newOrderSchema>;
 export type Order = z.infer<typeof orderSchema>;
 
-type OrderRow = Pick<Order, 'id' | 'status' | 'paid' | 'customer_id' | 'restaurant_id' | 'rider_id'> & {
+type OrderRow = Pick<Order, 'id' | 'status' | 'customer_id' | 'restaurant_id' | 'rider_id'> & {
   total_paise: number;
+  received_paise: number;
   drop_lat: number;
   drop_lng: number;
   created_at: Date;
@@ -159,6 +162,9 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
     if (!allowedFrom.includes(order.status)) {
       throw new AppError(409, 'ILLEGAL_TRANSITION', `An order that is ${order.status} cannot become ${newStatus}`);
     }
+    if (newStatus === 'ACCEPTED' && !order.paid) {
+      throw new AppError(409, 'PAYMENT_REQUIRED', 'An order can be accepted only after it is paid');
+    }
 
     await client.query('UPDATE orders SET status = $2 WHERE id = $1', [orderId, newStatus]);
     await client.query('INSERT INTO order_events (order_id, status, actor_id) VALUES ($1, $2, $3)', [
@@ -166,14 +172,15 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
       newStatus,
       user.id,
     ]);
-    return { ...order, status: newStatus };
+    return readOrder(client, orderId);
   });
 }
 
 export async function readOrder(database: Pool | PoolClient, orderId: string): Promise<Order> {
+  // float8, because pg returns the normal result of sum() as text.
   const { rows } = await database.query<OrderRow>(
     `SELECT id, status, customer_id, restaurant_id, rider_id, total_paise, drop_lat, drop_lng, created_at,
-            EXISTS (SELECT FROM payments WHERE order_id = orders.id) AS paid,
+            (SELECT coalesce(sum(amount_paise), 0)::float8 FROM payments WHERE order_id = orders.id) AS received_paise,
             (SELECT json_agg(order_items ORDER BY line_number) FROM order_items WHERE order_id = orders.id) AS items
      FROM orders WHERE id = $1`,
     [orderId],
@@ -181,11 +188,15 @@ export async function readOrder(database: Pool | PoolClient, orderId: string): P
   const row = rows[0];
   if (!row) throw new AppError(404, 'ORDER_NOT_FOUND', 'This order does not exist');
 
+  const paid = row.received_paise > 0;
+  const amountToKeepPaise = paid && row.status !== 'CANCELLED' ? row.total_paise : 0;
+
   return {
     id: row.id,
     status: row.status,
     total: row.total_paise / PAISE_PER_RUPEE,
-    paid: row.paid,
+    paid,
+    refund_due: (row.received_paise - amountToKeepPaise) / PAISE_PER_RUPEE,
     customer_id: row.customer_id,
     restaurant_id: row.restaurant_id,
     rider_id: row.rider_id,

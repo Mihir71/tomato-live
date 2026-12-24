@@ -1,4 +1,7 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -63,10 +66,19 @@ beforeEach(async () => {
   }
 });
 
-async function isPaid(orderId: string): Promise<boolean> {
+async function readOrder(orderId: string) {
   const token = createToken(app, { id: CUSTOMER_ID, role: 'customer' });
   const response = await app.inject({ url: `/api/orders/${orderId}`, headers: { authorization: `Bearer ${token}` } });
-  return response.json().paid;
+  return response.json();
+}
+
+function setStatus(status: string, id: string, role: 'customer' | 'restaurant') {
+  return app.inject({
+    method: 'POST',
+    url: `/api/orders/${ORDER_ID}/status`,
+    headers: { authorization: `Bearer ${createToken(app, { id, role })}` },
+    payload: { status },
+  });
 }
 
 async function savedPayments(): Promise<object[]> {
@@ -141,10 +153,17 @@ test.each([
   ['not JSON', 'hello'],
   ['empty', ''],
   ['not an object', 'null'],
+  ['without a type', paymentEvent({ type: undefined })],
   ['without an order', JSON.stringify({ id: 'evt_1', type: 'payment.succeeded', data: { amount: 241 } })],
   ['with an amount written as text', EVENT.replace('241', '"241"')],
 ])('a genuine message that is %s gives 400', async (_case, body) => {
   expect((await send(body, sign(body))).statusCode).toBe(400);
+});
+
+test('a genuine message with mistakes is told which fields are wrong', async () => {
+  const event = paymentEvent({ id: undefined }, { order_id: 'abc', amount: '241' });
+  const { error } = (await send(event, sign(event))).json();
+  expect(error.details.map((detail: { field: string }) => detail.field)).toEqual(['id', 'data.order_id', 'data.amount']);
 });
 
 test('other endpoints still read JSON as before', async () => {
@@ -153,10 +172,10 @@ test('other endpoints still read JSON as before', async () => {
 });
 
 test('a payment marks its own order as paid, and no other', async () => {
-  expect(await isPaid(ORDER_ID)).toBe(false);
+  expect((await readOrder(ORDER_ID)).paid).toBe(false);
   await send(EVENT, sign(EVENT));
-  expect(await isPaid(ORDER_ID)).toBe(true);
-  expect(await isPaid(OTHER_ORDER_ID)).toBe(false);
+  expect((await readOrder(ORDER_ID)).paid).toBe(true);
+  expect((await readOrder(OTHER_ORDER_ID)).paid).toBe(false);
   expect(await savedPayments()).toEqual([{ event_id: 'evt_1', order_id: ORDER_ID, amount_paise: 24100 }]);
 });
 
@@ -193,8 +212,11 @@ test('a payment for an unknown order gives 404', async () => {
   expect(response.json().error.code).toBe('ORDER_NOT_FOUND');
 });
 
-test('other events are answered with 200 and change nothing', async () => {
-  const event = paymentEvent({ type: 'payment.failed' });
+test.each([
+  ['with the data of a payment', paymentEvent({ type: 'payment.failed' })],
+  ['with other data', JSON.stringify({ id: 'evt_1', type: 'payment.failed', data: { reason: 'card' } })],
+  ['without data', JSON.stringify({ id: 'evt_1', type: 'customer.created' })],
+])('another event %s is answered with 200 and changes nothing', async (_case, event) => {
   expect((await send(event, sign(event))).statusCode).toBe(200);
   expect(await savedPayments()).toEqual([]);
 });
@@ -210,4 +232,69 @@ test('an event can be sent again after the database failed', async () => {
   await pool.query('ALTER TABLE payments DROP CONSTRAINT refuse_all');
   expect((await send(EVENT, sign(EVENT))).statusCode).toBe(200);
   expect(await savedPayments()).toHaveLength(1);
+});
+
+test('the restaurant can accept an order only after it is paid', async () => {
+  const refused = await setStatus('ACCEPTED', RESTAURANT_ID, 'restaurant');
+  expect(refused.statusCode).toBe(409);
+  expect(refused.json().error.code).toBe('PAYMENT_REQUIRED');
+  expect((await readOrder(ORDER_ID)).status).toBe('PLACED');
+
+  await send(EVENT, sign(EVENT));
+  expect((await readOrder(ORDER_ID)).status).toBe('PLACED');
+  const accepted = await setStatus('ACCEPTED', RESTAURANT_ID, 'restaurant');
+  expect(accepted.statusCode).toBe(200);
+  expect(accepted.json()).toMatchObject({ status: 'ACCEPTED', paid: true, refund_due: 0 });
+});
+
+test('cancelling a paid order makes its refund due', async () => {
+  await send(EVENT, sign(EVENT));
+  expect((await readOrder(ORDER_ID)).refund_due).toBe(0);
+  const cancelled = await setStatus('CANCELLED', CUSTOMER_ID, 'customer');
+  expect(cancelled.json()).toMatchObject({ status: 'CANCELLED', paid: true, refund_due: 241 });
+  expect(await readOrder(ORDER_ID)).toEqual(cancelled.json());
+});
+
+test('an unpaid cancelled order has no refund due', async () => {
+  const cancelled = await setStatus('CANCELLED', CUSTOMER_ID, 'customer');
+  expect(cancelled.json()).toMatchObject({ status: 'CANCELLED', paid: false, refund_due: 0 });
+});
+
+test('a payment for a cancelled order is recorded, but does not bring the order back', async () => {
+  await setStatus('CANCELLED', CUSTOMER_ID, 'customer');
+  expect((await send(EVENT, sign(EVENT))).statusCode).toBe(200);
+  expect(await readOrder(ORDER_ID)).toMatchObject({ status: 'CANCELLED', paid: true, refund_due: 241 });
+});
+
+test('when payment and cancelling arrive together, the refund is always due', async () => {
+  for (let round = 0; round < 20; round++) {
+    await pool.query('TRUNCATE payments');
+    await pool.query("UPDATE orders SET status = 'PLACED'");
+    const [paid, cancelled] = await Promise.all([
+      send(EVENT, sign(EVENT)),
+      setStatus('CANCELLED', CUSTOMER_ID, 'customer'),
+    ]);
+    expect([paid.statusCode, cancelled.statusCode]).toEqual([200, 200]);
+    expect(await readOrder(ORDER_ID)).toMatchObject({ status: 'CANCELLED', refund_due: 241 });
+  }
+});
+
+test('a second payment for the same order is due back', async () => {
+  const second = paymentEvent({ id: 'evt_2' });
+  await send(EVENT, sign(EVENT));
+  await send(second, sign(second));
+  expect(await readOrder(ORDER_ID)).toMatchObject({ status: 'PLACED', paid: true, refund_due: 241 });
+});
+
+test('npm run pay pays an order, and fails when the app refuses', async () => {
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  const { port } = app.server.address() as AddressInfo;
+  const env = { ...process.env, API_URL: `http://127.0.0.1:${port}`, PAYMENT_WEBHOOK_SECRET: SECRET };
+  const pay = (amount: string) =>
+    promisify(execFile)(process.execPath, ['scripts/pay.ts', ORDER_ID, amount], { env });
+
+  await expect(pay('240')).rejects.toThrow();
+  expect((await readOrder(ORDER_ID)).paid).toBe(false);
+  expect((await pay('241')).stdout).toContain('200');
+  expect((await readOrder(ORDER_ID)).paid).toBe(true);
 });
