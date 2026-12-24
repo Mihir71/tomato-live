@@ -6,7 +6,7 @@ A case is closed only when the last column names a passing test.
 |---|---|---|---|---|
 | 1 | 1 | No token, bad token, expired token | 401 in the standard error format | `tests/auth.test.ts`: ... gives 401 in the standard format; changing the role inside a token gives 401 |
 | 2 | 1 | Valid token, wrong role | 403 | `tests/auth.test.ts`: a route for restaurants and admins answers a ... with ... |
-| 3 | 1 | Customer reads another customer's order | Refused, no data leaked | |
+| 3 | 1 | Customer reads another customer's order | Refused, no data leaked | `tests/orders.test.ts`: only the people of an order can read it |
 | 4 | 1 | Rider sends location or accepts as another rider | 403 | |
 | 5 | 1 | Eval endpoint with its flag off | 404 | `tests/eval.test.ts`: the endpoint does not exist when EVAL_ENABLED is false |
 | 6 | 2 | Same idempotency key, same body, in parallel | One order, same response | |
@@ -54,3 +54,7 @@ A case is closed only when the last column names a passing test.
 | 48 | 1 | Someone tries emails to find out which ones exist | Same answer and same hashing work for a wrong email and a wrong password | `tests/login.test.ts`: ... gives the same 401; an unknown email does the same slow hashing work as a real one |
 | 49 | 1 | The app restarts, or two copies start at once, with test accounts on | No duplicate accounts, and a changed password takes effect | `tests/login.test.ts`: starting again adds no accounts, and a new password replaces the old one |
 | 50 | 1 | Password or hash in an answer or a log | Never | `tests/login.test.ts`: the database holds only a hash, and answers and logs hold neither password nor hash |
+| 51 | 2 | Prices that decimals cannot hold exactly, such as 0.1 + 0.2 | Exact total, counted in whole paise | `tests/orders.test.ts`: the total is exact for ... |
+| 52 | 2 | Customer sends their own total or status | Ignored | `tests/orders.test.ts`: a total or status sent by the customer is ignored |
+| 53 | 2 | A name holds a null character, which Postgres cannot store | 400, not 500 | `tests/orders.test.ts`: a name Postgres cannot store gives 400 and saves nothing |
+| 54 | 2 | A limit for new orders is lowered later | Old orders stay readable | `tests/orders.test.ts`: an old order above the limits of today can still be read |

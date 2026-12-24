@@ -143,3 +143,20 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - The tests slowed from 7 to 41 seconds, because every test created its own database. Most tests now share one per file and empty it first: 5 seconds.
 
 **Measured:** one password check takes about 0.08 seconds on the laptop and about 0.5 seconds in a container limited to 0.1 CPU. There, 20 logins at once all worked, but the slowest took 12.7 seconds. `/health` was mostly 2 to 4 ms during that time, at worst 584 ms.
+
+## Part 2, step 1: create and read an order (25 Dec)
+
+**Built:** `POST /api/orders`, `GET /api/orders/:id`, and the tables for orders, their items and their history.
+
+**Why this way:**
+- Money is stored in whole paise. Computers cannot hold decimals like 0.1 exactly, so 0.1 + 0.2 is not quite 0.3. All 1,000,000 prices from 0.01 to 10,000 rupees were checked and convert exactly.
+- The server calculates the total. A total sent by the customer is ignored.
+- The order, its items and its first history row are saved in one transaction.
+- Item prices come from the request, because the brief has no menu. A real app would read them from the restaurant's menu.
+
+**Mistakes found and fixed:**
+- The orders table refused an unknown status, but the history table did not. Both now share one list.
+- Answers were checked against the limits for new orders. Lowering a limit later would have made old orders unreadable.
+- Some names did not say rupees or paise, which invites a mistake of 100 times.
+
+**Measured:** one order took about 11 ms on the laptop, and 300 orders over 3 seconds all succeeded.

@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { createToken, type Role } from './auth.ts';
 import { errorResponseSchema } from './errors.ts';
+import { locationSchema } from './location.ts';
 import { inTransaction } from './postgres.ts';
 
 // Stops one call from filling the free database. The graders need about 100 riders.
@@ -16,7 +17,7 @@ const actorsRequestSchema = z.object({
   riders: actorCountSchema,
   restaurants: actorCountSchema,
   customers: actorCountSchema,
-  near: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }),
+  near: locationSchema,
   rider_capacity: z.number().int().min(1).max(MAX_RIDER_CAPACITY).default(2),
 });
 

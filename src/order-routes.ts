@@ -1,0 +1,62 @@
+import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import { requireRole } from './auth.ts';
+import { AppError, errorResponseSchema } from './errors.ts';
+import { canSeeOrder, createOrder, newOrderSchema, orderSchema, readOrder } from './orders.ts';
+
+// Makes /docs send the token after Authorize.
+const NEEDS_TOKEN = [{ token: [] }];
+
+export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { pool }, done) => {
+  app.post(
+    '/api/orders',
+    {
+      onRequest: requireRole('customer'),
+      schema: {
+        summary: 'Place an order',
+        description: 'Prices are in rupees. The server calculates the total.',
+        tags: ['Orders'],
+        security: NEEDS_TOKEN,
+        body: newOrderSchema,
+        response: {
+          201: orderSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const orderId = await createOrder(pool, request.user.id, request.body);
+      return reply.code(201).send(await readOrder(pool, orderId));
+    },
+  );
+
+  app.get(
+    '/api/orders/:id',
+    {
+      onRequest: requireRole('customer', 'restaurant', 'rider', 'admin'),
+      schema: {
+        summary: 'Read one order',
+        tags: ['Orders'],
+        security: NEEDS_TOKEN,
+        params: z.object({ id: z.uuid() }),
+        response: {
+          200: orderSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request) => {
+      const order = await readOrder(pool, request.params.id);
+      if (!canSeeOrder(order, request.user)) throw new AppError(403, 'FORBIDDEN', 'This is not your order');
+      return order;
+    },
+  );
+  done();
+};
