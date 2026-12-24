@@ -252,3 +252,34 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 **Learned:** when something we depend on is down, fail quickly and keep nothing waiting.
 
 **Checked:** at 800 positions a second with Redis refused for 48 seconds, memory stayed flat at 27 MB.
+
+## Part 4, steps 2 to 4: find the nearest riders (25 Dec)
+
+**Built:** `findNearestRiders` returns all online riders in a radius, nearest first. Riders silent for 60 seconds are deleted before each search.
+
+**How we chose:** five ways were measured with 4,200 riders online and 50,000 silent ones left behind.
+
+| Way | Typical time |
+|---|---|
+| Lua script inside Redis | 1.4 ms |
+| Delete silent riders, then Redis search (chosen) | 2.0 ms |
+| Rebuild the rider list each time | 3.3 ms |
+| Search, then check every rider's time | 18.7 ms |
+| Load all riders and calculate in Node | 19.7 ms |
+
+Lua saves 0.6 ms but adds a second language to explain. The distance is a straight line, not by road.
+
+**Mistakes found and fixed in the review:**
+- The position and its time were deleted in two separate commands. With two copies of the app, a returning rider could land between them and keep a position without a time, so they stayed online forever. Now both change together in one `multi()`.
+- The first test for this passed with the old code too. The second caught it only 4 times out of 8. The third controls the timing and catches it every time.
+
+**Speed check,** 512 MB, only position messages, one run of 12 seconds each on the laptop. Every message was saved:
+
+| CPU | Positions per second | Half were faster than | 95% were faster than |
+|---|---|---|---|
+| 0.1 | 20 (100 riders) | 4 ms | 12 ms |
+| 0.1 | 60 | 3 ms | 253 ms |
+| 0.1 | 100 | 7 ms | 1597 ms |
+| 1 | 840 (a big city, our estimate) | 3 ms | 7 ms |
+
+**Learned:** a new test proves something only after it has failed on the broken code.

@@ -22,7 +22,7 @@ A case is closed only when the last column names a passing test.
 | 16 | 3 | Payment arrives for a cancelled order | Recorded, order not revived, refund due | `tests/payments.test.ts`: a payment for a cancelled order is recorded, but does not bring the order back |
 | 17 | 3 | Restaurant accepts an unpaid order | 409 | `tests/payments.test.ts`: the restaurant can accept an order only after it is paid |
 | 18 | 4 | Coordinates out of range | 400 | `tests/rider-locations.test.ts`: a wrong position is refused |
-| 19 | 4 | Rider silent for 60 seconds | Offline, gets no offers | |
+| 19 | 4 | Rider silent for 60 seconds | Offline, not found by the search, back with the next position | `tests/rider-locations.test.ts`: a rider silent for 60 seconds is offline and deleted, and comes back with the next position |
 | 20 | 5 | Two workers dispatch one order | One pending offer | |
 | 21 | 5 | Many orders compete for one rider | Never above capacity | |
 | 22 | 5 | Accept after 30 seconds | 409 OFFER_EXPIRED, goes to next rider | |
@@ -74,3 +74,5 @@ A case is closed only when the last column names a passing test.
 | 68 | 4 | Redis is silent while riders send positions | 503 within a few seconds | `tests/rider-locations.test.ts`: when Redis stays silent, a position gets 503 within a few seconds |
 | 69 | 4 | Redis is down for a long time | 503 at once, nothing piles up in memory, works again by itself | `tests/rider-locations.test.ts`: without Redis a position gets 503 and is not kept in memory |
 | 70 | 4 | A limit for new orders changes | Old orders stay readable | `tests/orders.test.ts`: an old order stays readable when its place is outside the limits for new orders |
+| 71 | 4 | A silent rider comes back while another copy of the app deletes them | Never left with a position but no time, so they can still go offline | `tests/rider-locations.test.ts`: a rider who comes back while another app deletes them ... |
+| 72 | 4 | Hundreds of riders near one restaurant | All are found, so full riders cannot hide a free one | `tests/rider-locations.test.ts`: every rider in the radius is found, also in a crowd |
