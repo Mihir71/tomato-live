@@ -184,3 +184,20 @@ An earlier run at 200 per second had 27 failures out of 2000. Memory stayed near
 - The status and its history row are saved in one transaction.
 
 **Checked:** all 24 combinations of old and new status; only the four legal ones work. Removing the lock, the person check or the step check on purpose makes a test fail each time.
+
+## Part 2, steps 4 and 5: cancelling and safe shutdown (25 Dec)
+
+**Built:** cancelling through the status endpoint, and a shutdown that always ends.
+
+**Why this way:**
+- Cancelling is one more row in the table of legal steps. The same lock protects it, so when a customer cancels while the restaurant accepts, exactly one of them wins.
+- At shutdown the app finishes the running requests and then simply exits. The system closes the database connections, so a frozen database cannot block it.
+- If a request never finishes, the app stops after 20 seconds. Render kills it after 30.
+
+**Mistakes found and fixed:**
+- Clients keep connections open after an answer. If a request was running when the stop signal came, the app waited for that connection long after the request was done. Every busy deployment would have been slow.
+- The first version of the time limit was switched off too early. With an idle app and a frozen Postgres, the app never stopped. An independent check in Linux found this; our own test covered only a running request.
+- A stop signal during startup was ignored, because the app began listening for it too late.
+- One test tried 120 combinations one after another and took 5 seconds. They now run together in 0.6 seconds.
+
+**Measured:** 60 clients sent orders while the app was stopped, four times. All of the roughly 2,200 orders answered with 201 in each run were in the database. The app stopped in about 1 second.

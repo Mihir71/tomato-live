@@ -4,9 +4,9 @@ import { z } from 'zod';
 import { requireRole } from './auth.ts';
 import { AppError, errorResponseSchema } from './errors.ts';
 import {
-  canSeeOrder,
   changeStatus,
   createOrder,
+  isPartOfOrder,
   newOrderSchema,
   nextStatusSchema,
   orderSchema,
@@ -66,7 +66,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
     },
     async (request) => {
       const order = await readOrder(pool, request.params.id);
-      if (!canSeeOrder(order, request.user)) throw new AppError(403, 'FORBIDDEN', 'This is not your order');
+      if (!isPartOfOrder(order, request.user)) throw new AppError(403, 'FORBIDDEN', 'This is not your order');
       return order;
     },
   );
@@ -74,12 +74,13 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
   app.post(
     '/api/orders/:id/status',
     {
-      onRequest: requireRole('restaurant', 'rider'),
+      onRequest: requireRole('customer', 'restaurant', 'rider', 'admin'),
       schema: {
-        summary: 'Move an order to its next status',
+        summary: 'Move an order to its next status, or cancel it',
         description:
           'The restaurant sets ACCEPTED, then READY. The assigned rider sets PICKED_UP, then DELIVERED. ' +
-          'Any other step gives 409.',
+          'CANCELLED can be set by the customer while PLACED, by the restaurant until READY, and by an admin until PICKED_UP. ' +
+          'A status you may never set gives 403. One you may set, but not from the current status, gives 409.',
         tags: ['Orders'],
         security: NEEDS_TOKEN,
         params: z.object({ id: z.uuid() }),

@@ -223,7 +223,8 @@ test('the same key with a different order gives 422', async () => {
 test('the same order written differently still counts as the same', async () => {
   const first = await placeOrder({}, customer.token, 'my-key');
   const items = [{ quantity: 2, price: 120.5, name: ' Paneer Roll ' }];
-  const repeated = await placeOrder({ items, note: 'ignored' }, customer.token, 'my-key');
+  const restaurant_id = restaurant.id.toUpperCase();
+  const repeated = await placeOrder({ restaurant_id, items, note: 'ignored' }, customer.token, 'my-key');
   expect(repeated.statusCode).toBe(201);
   expect(repeated.json().id).toBe(first.json().id);
 });
@@ -332,26 +333,79 @@ test('an order goes from placed to delivered, and its history shows who did each
   ]);
 });
 
-const LEGAL_STEPS = ['PLACED ACCEPTED', 'ACCEPTED READY', 'READY PICKED_UP', 'PICKED_UP DELIVERED'];
+// Who, from which status, to which status.
+const LEGAL_STEPS = [
+  'restaurant PLACED ACCEPTED',
+  'restaurant ACCEPTED READY',
+  'rider READY PICKED_UP',
+  'rider PICKED_UP DELIVERED',
+  'customer PLACED CANCELLED',
+  'restaurant PLACED CANCELLED',
+  'restaurant ACCEPTED CANCELLED',
+  'admin PLACED CANCELLED',
+  'admin ACCEPTED CANCELLED',
+  'admin READY CANCELLED',
+];
 
-test('of all 24 combinations only the four legal steps work, and the others change nothing', async () => {
+test('of all 120 combinations only the ten legal steps work, and the others change nothing', async () => {
+  const { rows } = await pool.query("INSERT INTO users (role) VALUES ('admin') RETURNING id");
+  const adminToken = createToken(app, { id: rows[0].id, role: 'admin' });
+  const people = [
+    ['customer', customer.token],
+    ['restaurant', restaurant.token],
+    ['rider', rider.token],
+    ['admin', adminToken],
+  ] as const;
+
   const worked: string[] = [];
-  for (const from of ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']) {
-    for (const to of ['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED']) {
-      const id = await orderIn(from);
-      const actor = to === 'ACCEPTED' || to === 'READY' ? restaurant : rider;
-      const response = await setStatus(id, to, actor.token);
-      if (response.statusCode === 200) {
-        worked.push(`${from} ${to}`);
-        continue;
+  async function tryStep(role: string, token: string, from: string, to: string): Promise<void> {
+    const id = await orderIn(from);
+    const response = await setStatus(id, to, token);
+    if (response.statusCode === 200) {
+      worked.push(`${role} ${from} ${to}`);
+      expect(await history(id)).toHaveLength(2);
+      return;
+    }
+    // 409: this role may set the status, but not now. 403: this role may never set it.
+    const roleMaySetIt = LEGAL_STEPS.some((step) => step.startsWith(role) && step.endsWith(to));
+    expect(response.statusCode).toBe(roleMaySetIt ? 409 : 403);
+    expect((await readOrder(id, customer.token)).json().status).toBe(from);
+    expect(await history(id)).toHaveLength(1);
+  }
+
+  // Every combination has its own order, so they can all run at the same time.
+  const tries: Promise<void>[] = [];
+  for (const to of ['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']) {
+    for (const [role, token] of people) {
+      for (const from of ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']) {
+        tries.push(tryStep(role, token, from, to));
       }
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error.code).toBe('ILLEGAL_TRANSITION');
-      expect((await readOrder(id, customer.token)).json().status).toBe(from);
-      expect(await history(id)).toHaveLength(1);
     }
   }
-  expect(worked).toEqual(LEGAL_STEPS);
+  await Promise.all(tries);
+  expect(worked.sort()).toEqual([...LEGAL_STEPS].sort());
+});
+
+test('strangers cannot cancel an order', async () => {
+  const id = await orderIn('PLACED');
+  for (const { token } of [otherCustomer, otherRestaurant]) {
+    expect((await setStatus(id, 'CANCELLED', token)).statusCode).toBe(403);
+  }
+  expect((await readOrder(id, customer.token)).json().status).toBe('PLACED');
+});
+
+test('when the customer cancels while the restaurant accepts, exactly one of them wins', async () => {
+  for (let round = 0; round < 20; round++) {
+    const id = await orderIn('PLACED');
+    const [accepted, cancelled] = await Promise.all([
+      setStatus(id, 'ACCEPTED', restaurant.token),
+      setStatus(id, 'CANCELLED', customer.token),
+    ]);
+    expect([accepted.statusCode, cancelled.statusCode].sort()).toEqual([200, 409]);
+    const winner = accepted.statusCode === 200 ? 'ACCEPTED' : 'CANCELLED';
+    expect((await readOrder(id, customer.token)).json().status).toBe(winner);
+    expect(await history(id)).toMatchObject([{ status: 'PLACED' }, { status: winner }]);
+  }
 });
 
 test('only the right person can change the status', async () => {

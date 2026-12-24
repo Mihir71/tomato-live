@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
-import type { User } from './auth.ts';
+import type { Role, User } from './auth.ts';
 import { AppError } from './errors.ts';
 import { locationSchema } from './location.ts';
 import { inTransaction } from './postgres.ts';
@@ -16,15 +16,21 @@ const PAISE_PER_RUPEE = 100;
 const orderStatusSchema = z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']);
 type OrderStatus = z.infer<typeof orderStatusSchema>;
 
-export const nextStatusSchema = z.enum(['ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED']);
+// Every order starts as PLACED, so nobody can set that.
+export const nextStatusSchema = orderStatusSchema.exclude(['PLACED']);
 type NextStatus = z.infer<typeof nextStatusSchema>;
 
-// For each new status: the only status it may follow, and who may set it.
-const STATUS_STEPS: Record<NextStatus, { from: OrderStatus; setBy: 'restaurant' | 'rider' }> = {
-  ACCEPTED: { from: 'PLACED', setBy: 'restaurant' },
-  READY: { from: 'ACCEPTED', setBy: 'restaurant' },
-  PICKED_UP: { from: 'READY', setBy: 'rider' },
-  DELIVERED: { from: 'PICKED_UP', setBy: 'rider' },
+// For each new status: who may set it, and which statuses it may follow.
+const STATUS_STEPS: Record<NextStatus, Partial<Record<Role, OrderStatus[]>>> = {
+  ACCEPTED: { restaurant: ['PLACED'] },
+  READY: { restaurant: ['ACCEPTED'] },
+  PICKED_UP: { rider: ['READY'] },
+  DELIVERED: { rider: ['PICKED_UP'] },
+  CANCELLED: {
+    customer: ['PLACED'],
+    restaurant: ['PLACED', 'ACCEPTED'],
+    admin: ['PLACED', 'ACCEPTED', 'READY'],
+  },
 };
 
 const newOrderItemSchema = z.object({
@@ -36,7 +42,8 @@ const newOrderItemSchema = z.object({
 });
 
 export const newOrderSchema = z.object({
-  restaurant_id: z.uuid(),
+  // Lowercase, so the same id written in capitals still counts as the same order.
+  restaurant_id: z.uuid().toLowerCase(),
   items: z.array(newOrderItemSchema).min(1).max(MAX_ITEMS),
   drop: locationSchema,
 });
@@ -137,23 +144,18 @@ async function findRepeatedOrder(
   return earlierOrder.id;
 }
 
-// Moves an order one step forward and writes the step in its history.
+// Moves an order one step forward, or cancels it, and writes the step in its history.
 export async function changeStatus(pool: Pool, orderId: string, newStatus: NextStatus, user: User): Promise<Order> {
   return inTransaction(pool, async (client) => {
-    // FOR UPDATE locks the order: a second change waits here, then sees the status the first one saved.
-    const { rows } = await client.query<Pick<Order, 'status' | 'restaurant_id' | 'rider_id'>>(
-      'SELECT status, restaurant_id, rider_id FROM orders WHERE id = $1 FOR UPDATE',
-      [orderId],
-    );
-    const order = rows[0];
-    if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'This order does not exist');
+    // Locks the order: a second change waits here, then reads the status the first one saved.
+    await client.query('SELECT FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
+    const order = await readOrder(client, orderId);
 
-    const step = STATUS_STEPS[newStatus];
-    const allowedUserId = step.setBy === 'restaurant' ? order.restaurant_id : order.rider_id;
-    if (user.id !== allowedUserId) {
-      throw new AppError(403, 'FORBIDDEN', `Only the ${step.setBy} of this order can set ${newStatus}`);
+    const allowedFrom = STATUS_STEPS[newStatus][user.role];
+    if (!allowedFrom || !isPartOfOrder(order, user)) {
+      throw new AppError(403, 'FORBIDDEN', `You may not set this order to ${newStatus}`);
     }
-    if (order.status !== step.from) {
+    if (!allowedFrom.includes(order.status)) {
       throw new AppError(409, 'ILLEGAL_TRANSITION', `An order that is ${order.status} cannot become ${newStatus}`);
     }
 
@@ -163,7 +165,7 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
       newStatus,
       user.id,
     ]);
-    return readOrder(client, orderId);
+    return { ...order, status: newStatus };
   });
 }
 
@@ -194,6 +196,7 @@ export async function readOrder(database: Pool | PoolClient, orderId: string): P
   };
 }
 
-export function canSeeOrder(order: Order, user: User): boolean {
+// The order's customer, its restaurant and its assigned rider, and every admin.
+export function isPartOfOrder(order: Order, user: User): boolean {
   return user.role === 'admin' || [order.customer_id, order.restaurant_id, order.rider_id].includes(user.id);
 }

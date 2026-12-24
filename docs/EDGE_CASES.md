@@ -13,8 +13,8 @@ A case is closed only when the last column names a passing test.
 | 7 | 2 | Same key, different body | 422 | `tests/orders.test.ts`: the same key with a different order gives 422 |
 | 8 | 2 | Missing key | 400 | `tests/orders.test.ts`: no Idempotency-Key gives 400 |
 | 9 | 2 | Same key used by two customers | Two separate orders | `tests/orders.test.ts`: two customers can use the same key |
-| 10 | 2 | Illegal or backward transition | 409, nothing changes | `tests/orders.test.ts`: of all 24 combinations only the four legal steps work, and the others change nothing |
-| 11 | 2 | Cancel after pickup | 409 | |
+| 10 | 2 | Illegal or backward transition | 409, nothing changes | `tests/orders.test.ts`: of all 120 combinations only the ten legal steps work, and the others change nothing |
+| 11 | 2 | Cancel after pickup | 409 | `tests/orders.test.ts`: of all 120 combinations only the ten legal steps work, and the others change nothing |
 | 12 | 3 | Forged signature or changed body | 401 | |
 | 13 | 3 | Timestamp older than 5 minutes | 401 | |
 | 14 | 3 | Same event id twice, also in parallel | One effect | |
@@ -47,7 +47,7 @@ A case is closed only when the last column names a passing test.
 | 41 | 0 | Two copies of the app run migrations at once | Each migration runs once | `tests/databases.test.ts`: migrations are safe to repeat and to start twice at once |
 | 42 | 0 | Redis goes silent while the app is running | Connection is dropped after 10 s and reopened | `tests/databases.test.ts`: Redis reconnects when a working connection goes silent |
 | 43 | 0 | Postgres connection error is logged | Only the reason, no address or keys | `tests/databases.test.ts`: a dropped connection is logged without the database address or connection keys |
-| 44 | 2 | Postgres is frozen during shutdown, once routes use it | App still stops within a time limit | |
+| 44 | 2 | Postgres is frozen during shutdown, once routes use it | App still stops within a time limit | `tests/shutdown.test.ts`: the app still stops when a request never finishes. Also checked with real stop signals in Linux containers |
 | 45 | 1 | `JWT_SECRET` is missing or shorter than 32 characters | App refuses to start, names the setting, never shows the value | `tests/config.test.ts`: refuses a token secret shorter than 32 characters without showing it |
 | 46 | 1 | The database fails halfway through a transaction | Nothing is saved, the app keeps running | `tests/eval.test.ts`: a database failure halfway creates nobody; losing the connection inside a transaction does not stop the app |
 | 47 | 1 | A connection dies while a failed transaction is being undone | It is closed, so the next request never gets it | `tests/eval.test.ts`: a connection goes back to the pool only if it could roll back |
@@ -61,3 +61,6 @@ A case is closed only when the last column names a passing test.
 | 55 | 2 | An order fails, then the customer tries again with the same key | The key still works | `tests/orders.test.ts`: a key can be used again after its order failed |
 | 56 | 2 | The same status change arrives many times at once | One works, the rest get 409, one history row | `tests/orders.test.ts`: 20 equal changes at once |
 | 57 | 2 | Another restaurant, or a rider who is not assigned, changes the status | 403, nothing changes | `tests/orders.test.ts`: only the right person can change the status |
+| 58 | 2 | Customer cancels while the restaurant accepts | Exactly one wins, the other gets 409 | `tests/orders.test.ts`: when the customer cancels while the restaurant accepts, exactly one of them wins |
+| 59 | 2 | Another customer or restaurant cancels an order | 403, nothing changes | `tests/orders.test.ts`: strangers cannot cancel an order |
+| 60 | 2 | The app is stopped while a request runs on a connection the client keeps open | The request gets its answer, then the app stops | `tests/shutdown.test.ts`: a running request is finished before the app stops |
