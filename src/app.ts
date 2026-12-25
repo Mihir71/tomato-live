@@ -15,6 +15,8 @@ import { loginRoutes } from './auth/login.ts';
 import { orderRoutes } from './orders/order-routes.ts';
 import { paymentRoutes } from './payments/payment-routes.ts';
 import { riderLocationRoutes } from './riders/rider-location-routes.ts';
+import { trackRoutes } from './tracking/track-routes.ts';
+import type { Tracker } from './tracking/tracker.ts';
 
 // Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
 const DEFAULT_OPTIONS: FastifyServerOptions = {
@@ -57,11 +59,13 @@ export function registerRoutes(
   pool: Pool,
   redis: Redis,
   dispatcher: Dispatcher,
+  tracker: Tracker,
 ): void {
   app.register(loginRoutes, { pool });
-  app.register(orderRoutes, { pool, dispatcher });
+  app.register(orderRoutes, { pool, dispatcher, tracker });
+  app.register(trackRoutes, { pool, tracker });
   app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
   app.register(riderLocationRoutes, { redis });
-  app.register(offerRoutes, { pool });
+  app.register(offerRoutes, { pool, tracker });
   if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }

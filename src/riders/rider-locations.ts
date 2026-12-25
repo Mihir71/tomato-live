@@ -9,14 +9,22 @@ const LAST_SEEN_KEY = 'riders:last_seen';
 // Riders send a position every 5 seconds. After this much silence a rider is offline.
 const OFFLINE_AFTER_MS = 60_000;
 
+// Carries every new position to the live tracking of every copy of the app.
+export const POSITIONS_CHANNEL = 'tracking:positions';
+
+// seenAt is when the rider was there, in milliseconds.
+export type RiderLocation = Location & { seenAt: number };
+
 // Both keys always change together, in one multi(). A rider with a position but no time could never go offline.
 
 // Keeps only the latest position. Positions arrive all the time, so they go to Redis and never to Postgres.
 export async function saveRiderLocation(redis: Redis, riderId: string, { lat, lng }: Location): Promise<void> {
+  const seenAt = Date.now();
   await redis
     .multi()
     .geoadd(POSITIONS_KEY, lng, lat, riderId) // Redis wants the longitude first
-    .zadd(LAST_SEEN_KEY, Date.now(), riderId)
+    .zadd(LAST_SEEN_KEY, seenAt, riderId)
+    .publish(POSITIONS_CHANNEL, JSON.stringify({ riderId, lat, lng, seenAt }))
     .exec();
 }
 
@@ -32,6 +40,24 @@ export async function findNearestRiders(redis: Redis, { lat, lng }: Location, ra
   await removeRiders(redis, offlineRiderIds);
   const offline = new Set(offlineRiderIds);
   return (riderIds as string[]).filter((riderId) => !offline.has(riderId));
+}
+
+// The latest positions of these riders. Riders whose position is not known are left out.
+export async function readRiderLocations(redis: Redis, riderIds: string[]): Promise<Map<string, RiderLocation>> {
+  const locations = new Map<string, RiderLocation>();
+  if (riderIds.length === 0) return locations;
+  const [positions, seenTimes] = await Promise.all([
+    redis.geopos(POSITIONS_KEY, ...riderIds),
+    redis.zmscore(LAST_SEEN_KEY, ...riderIds),
+  ]);
+  riderIds.forEach((riderId, index) => {
+    const position = positions[index];
+    const seenAt = seenTimes[index];
+    if (!position || !seenAt) return;
+    const [lng, lat] = position;
+    locations.set(riderId, { lat: Number(lat), lng: Number(lng), seenAt: Number(seenAt) });
+  });
+  return locations;
 }
 
 export async function isAnyRiderOnline(redis: Redis): Promise<boolean> {

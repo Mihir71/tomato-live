@@ -9,7 +9,7 @@ import { buildApp, registerRoutes } from '../src/app.ts';
 import { createToken, type Role } from '../src/auth/auth.ts';
 import { connectRedis } from '../src/shared/redis.ts';
 import { findNearestRiders, saveRiderLocation } from '../src/riders/rider-locations.ts';
-import { unusedDispatcher } from './unused-connections.ts';
+import { unusedDispatcher, unusedTracker } from './unused-connections.ts';
 
 const REDIS_PORT = 6379;
 // Database 1 of the local Redis, so these tests never touch the positions of an app running on this computer.
@@ -42,7 +42,7 @@ beforeAll(async () => {
   redis = await connectRedis(`redis://localhost:${REDIS_PORT}/${REDIS_DATABASE}`, app.log);
   // This pool has no database: a position that used Postgres would fail.
   const brokenPool = new Pool({ connectionString: 'postgres://localhost:1/none' });
-  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, brokenPool, appRedis, unusedDispatcher);
+  registerRoutes(app, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, brokenPool, appRedis, unusedDispatcher, unusedTracker);
   await app.ready();
 });
 

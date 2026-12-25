@@ -11,7 +11,7 @@ import { saveRiderLocation } from '../src/riders/rider-locations.ts';
 import { createPool, migrate } from '../src/shared/postgres.ts';
 import { connectRedis } from '../src/shared/redis.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
-import { unusedDispatcher } from './unused-connections.ts';
+import { unusedDispatcher, unusedTracker } from './unused-connections.ts';
 
 // Its own Redis database, so test files running at the same time do not see each other's riders and jobs.
 const REDIS_URL = 'redis://localhost:6379/2';
@@ -46,6 +46,7 @@ beforeAll(async () => {
     pool,
     redis,
     chosenDispatcher,
+    unusedTracker,
   );
 });
 

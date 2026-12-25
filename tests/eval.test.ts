@@ -5,7 +5,7 @@ import { buildApp, registerRoutes } from '../src/app.ts';
 import { requireRole, type Role } from '../src/auth/auth.ts';
 import { createPool, inTransaction, migrate } from '../src/shared/postgres.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
-import { unusedDispatcher, unusedRedis } from './unused-connections.ts';
+import { unusedDispatcher, unusedRedis, unusedTracker } from './unused-connections.ts';
 
 const JWT_SECRET = 'a-secret-used-only-in-the-tests-123';
 const NEAR = { lat: 12.9716, lng: 77.5946 };
@@ -26,7 +26,7 @@ afterAll(() => database.drop());
 beforeEach(async () => {
   app = buildApp({ JWT_SECRET }, { logger: false });
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis, unusedDispatcher);
+  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis, unusedDispatcher, unusedTracker);
   await pool.query('TRUNCATE users CASCADE');
   // Routes that exist only in this test, to check the tokens.
   for (const role of ['rider', 'restaurant', 'customer'] as const) {
@@ -172,7 +172,7 @@ test('the database refuses a rider with too many or fewer than zero orders', asy
 
 test('the endpoint does not exist when EVAL_ENABLED is false', async () => {
   const appWithoutEval = buildApp({ JWT_SECRET }, { logger: false });
-  registerRoutes(appWithoutEval, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis, unusedDispatcher);
+  registerRoutes(appWithoutEval, { EVAL_ENABLED: false, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis, unusedDispatcher, unusedTracker);
   try {
     const response = await appWithoutEval.inject({ method: 'POST', url: '/api/eval/actors', payload: REQUEST });
     expect(response.statusCode).toBe(404);

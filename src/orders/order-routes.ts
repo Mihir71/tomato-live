@@ -3,20 +3,21 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
 import type { Dispatcher } from '../dispatch/dispatcher.ts';
-import { AppError, errorResponseSchema } from '../shared/errors.ts';
+import { errorResponseSchema } from '../shared/errors.ts';
+import type { Tracker } from '../tracking/tracker.ts';
 import {
   changeStatus,
   createOrder,
-  isPartOfOrder,
   newOrderSchema,
   nextStatusSchema,
   orderSchema,
   readOrder,
+  readOwnOrder,
 } from './orders.ts';
 
-export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dispatcher }> = (
+export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dispatcher; tracker: Tracker }> = (
   app,
-  { pool, dispatcher },
+  { pool, dispatcher, tracker },
   done,
 ) => {
   app.post(
@@ -66,11 +67,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dis
         },
       },
     },
-    async (request) => {
-      const order = await readOrder(pool, request.params.id);
-      if (!isPartOfOrder(order, request.user)) throw new AppError(403, 'FORBIDDEN', 'This is not your order');
-      return order;
-    },
+    (request) => readOwnOrder(pool, request.params.id, request.user),
   );
 
   app.post(
@@ -99,6 +96,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dis
     },
     async (request) => {
       const order = await changeStatus(pool, request.params.id, request.body.status, request.user);
+      await tracker.orderChanged(order.id);
       if (order.status === 'READY') await dispatcher.queueOrder(order.id);
       if (order.status === 'DELIVERED' || order.status === 'CANCELLED') await dispatcher.wakeWaitingOrders();
       return order;

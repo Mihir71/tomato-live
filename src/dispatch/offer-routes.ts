@@ -3,12 +3,13 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { assertOwnId, NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
 import { errorResponseSchema } from '../shared/errors.ts';
+import type { Tracker } from '../tracking/tracker.ts';
 import { acceptOffer, listOffers, SECONDS_TO_ACCEPT } from './offers.ts';
 
 const uuidSchema = z.uuid().toLowerCase();
 const offerSchema = z.object({ offer_id: z.string(), order_id: z.string() });
 
-export const offerRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { pool }, done) => {
+export const offerRoutes: FastifyPluginCallbackZod<{ pool: Pool; tracker: Tracker }> = (app, { pool, tracker }, done) => {
   app.get(
     '/api/riders/:id/offers',
     {
@@ -57,7 +58,9 @@ export const offerRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
     async (request) => {
       assertOwnId(request.user, request.params.id);
       const { offerId } = request.params;
-      return { offer_id: offerId, ...(await acceptOffer(pool, offerId, request.user.id)) };
+      const { order_id } = await acceptOffer(pool, offerId, request.user.id);
+      await tracker.orderChanged(order_id);
+      return { offer_id: offerId, order_id };
     },
   );
   done();

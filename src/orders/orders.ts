@@ -214,7 +214,14 @@ export async function readOrder(database: Pool | PoolClient, orderId: string): P
   };
 }
 
+// Refuses everyone who is not part of the order.
+export async function readOwnOrder(pool: Pool, orderId: string, user: User): Promise<Order> {
+  const order = await readOrder(pool, orderId);
+  if (!isPartOfOrder(order, user)) throw new AppError(403, 'FORBIDDEN', 'This is not your order');
+  return order;
+}
+
 // The order's customer, its restaurant and its assigned rider, and every admin.
-export function isPartOfOrder(order: Order, user: User): boolean {
+function isPartOfOrder(order: Order, user: User): boolean {
   return user.role === 'admin' || [order.customer_id, order.restaurant_id, order.rider_id].includes(user.id);
 }

@@ -6,7 +6,7 @@ import { buildApp, registerRoutes } from '../src/app.ts';
 import { createToken } from '../src/auth/auth.ts';
 import { createPool, migrate } from '../src/shared/postgres.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
-import { unusedDispatcher, unusedRedis } from './unused-connections.ts';
+import { unusedDispatcher, unusedRedis, unusedTracker } from './unused-connections.ts';
 
 type Actor = { id: string; token: string };
 
@@ -26,7 +26,7 @@ beforeAll(async () => {
   await migrate(database.url);
   app = buildApp({ JWT_SECRET: 'a-secret-used-only-in-the-tests-123' }, { logger: false });
   pool = createPool(database.url, app.log);
-  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis, unusedDispatcher);
+  registerRoutes(app, { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' }, pool, unusedRedis, unusedDispatcher, unusedTracker);
 });
 
 afterAll(async () => {
