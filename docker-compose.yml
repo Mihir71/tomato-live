@@ -20,7 +20,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    # Nothing is saved to disk, like Render's free Redis. noeviction is required by BullMQ.
+    # Nothing is saved to disk, like Render's free Redis. noeviction: when memory is full, Redis must not delete the queue.
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory-policy", "noeviction"]
     ports:
       - "127.0.0.1:6379:6379"
