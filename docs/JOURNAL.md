@@ -380,3 +380,18 @@ No order had two riders and no rider was above capacity. The first run counted 3
 - Many tests suddenly failed with timeouts. The code from before Part 7 failed too: the laptop's disk was very slow. With Postgres in memory all tests passed in 16 seconds.
 
 **Live check (25 Dec),** one order from start to end: five questions, five AI answers, in 1.7 to 5.4 seconds. A stranger was refused. One answer was a mistake: "Why is it late?" about an order that was not late got the sentence for other topics, not "The order is not late." Our check only makes sure that an answer is true, not that it fits the question.
+
+## Part 8: rate limiting
+
+**What we built.** Limits per minute: 10 logins and 30 calls for test users per internet address, 300 new orders per customer, 120 positions per rider, 20 questions per person. More gives error 429 with the time to wait. All users together get 7 AI answers per minute, and one user at most 5 of them, because Google's free plan is small. Payments, status changes, accepting and tracking have no limit: refusing those could harm a real order.
+
+**How it counts.** Every minute has its own counter in Redis, so all copies of the app share it, and old counters disappear by themselves. The weakness: someone can use the limit at the end of one minute and again at the start of the next. For protecting a server that is good enough, and it needs only one trip to Redis.
+
+**If Redis fails,** nobody is refused. If it is silent, each count waits half a second at most. Much shorter would be wrong too: a busy server answers late, and then the limits would stop working just when we need them.
+
+**The repaired AI answer.** The AI sometimes refused "Why is it late?" as if it were about something else. Now our code adds the facts to every refusal, so the customer always gets a real answer.
+
+**What we learned**
+- `x-forwarded-for` can hold an address that the caller made up. Cloudflare stands in front of our server and writes the real one in `cf-connecting-ip`. We tried to fake that header on the live app, and Cloudflare answered 403.
+- The first review found that one user could take all AI answers. A limit per user does not protect something that all users share.
+- At first a silent Redis cost a request two more seconds. An old test for positions found it.

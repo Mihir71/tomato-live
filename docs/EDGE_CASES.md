@@ -40,7 +40,7 @@ A case is closed only when the last column names a passing test.
 | 34 | 7 | AI states a wrong status | Blocked and replaced | `tests/support.test.ts`: an answer that is not true or not checkable is replaced |
 | 35 | 7 | Question asks about someone else's order | Refused | `tests/support.test.ts`: strangers and broken questions are refused before the AI is asked |
 | 36 | 7 | Prompt injection in the question | Tools stay limited to own order | `tests/support.test.ts`: an answer that is not true or not checkable is replaced; strangers and broken questions are refused |
-| 37 | 8 | Graders' simulator load | Never rate limited | |
+| 37 | 8 | Graders' simulator load | Never rate limited | `npm run simulate` with 300 orders in 60 seconds: no request refused |
 | 38 | 0 | `PORT` is empty, not a number, or outside 1-65535 | App refuses to start and names the setting | `tests/config.test.ts`: refuses PORT "..." and names the setting |
 | 39 | 0 | Redis accepts the connection at startup but never answers | App stops after a few seconds with a clear log line | `tests/databases.test.ts`: connecting fails when Redis accepts the connection but never answers |
 | 40 | 0 | Neon closes an idle connection | App survives and reconnects | `tests/databases.test.ts`: the pool recovers after Postgres drops its connection |
@@ -97,3 +97,10 @@ A case is closed only when the last column names a passing test.
 | 91 | 7 | A rider accepts through an old copy of the app during a deployment | Delay reason stays right, at most 30 seconds off | The time is read from the offer, which every version saves |
 | 92 | 7 | Order is cancelled while a question is answered | Answer describes the moment of the question | `tests/support.test.ts`: an order cancelled during the question is not called "not late" |
 | 93 | 7 | Gemini key pasted with a line break | App refuses to start, key is not shown | `tests/config.test.ts`: refuses the broken Gemini key |
+| 94 | 8 | Requests of one user reach two copies of the app | Counted together | `tests/rate-limit.test.ts`: the limit is shared by two copies of the app |
+| 95 | 8 | A caller makes up an address to log in more often | Still limited | `tests/rate-limit.test.ts`: logins are counted by the address from Cloudflare. Live: Cloudflare answers 403 to a false header |
+| 96 | 8 | Redis is down | Nobody is refused | `tests/rate-limit.test.ts`: without Redis, nobody is refused |
+| 97 | 8 | Redis is silent | Each count waits half a second at most: orders once, support questions up to three times | `tests/rate-limit.test.ts`: a silent Redis holds up each count for only half a second |
+| 98 | 8 | Many people ask support at once | Seven AI answers per minute, at most five for one user, then the fixed answer | `tests/support.test.ts`: the AI gets seven questions per minute, at most five from one user |
+| 99 | 7 | The AI thinks that a question is about something else | The facts come with the refusal | `tests/support.test.ts`: an AI answer that only refuses the question still brings the facts |
+| 100 | 8 | A home with IPv6 has very many addresses | Not possible today: the live app has only IPv4 addresses | Checked in DNS on 25 Dec |
