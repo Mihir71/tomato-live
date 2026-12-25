@@ -15,7 +15,7 @@ const MAX_PRICE_IN_RUPEES = 10_000;
 
 const PAISE_PER_RUPEE = 100;
 
-const orderStatusSchema = z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']);
+export const orderStatusSchema = z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']);
 type OrderStatus = z.infer<typeof orderStatusSchema>;
 
 // Every order starts as PLACED, so nobody can set that.

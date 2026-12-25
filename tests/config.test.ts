@@ -58,3 +58,13 @@ test('refuses a short DEMO_PASSWORD without showing it, and works without one', 
   expect(() => loadConfig({ ...VALID_SETTINGS, DEMO_PASSWORD: '7-chars' })).toThrow(/DEMO_PASSWORD/);
   expect(() => loadConfig({ ...VALID_SETTINGS, DEMO_PASSWORD: '7-chars' })).not.toThrow(/7-chars/);
 });
+
+test.each(['', 'first-half\nsecond-half', 'with space', '“quoted”'])('refuses the broken Gemini key "%s" without showing it', (key) => {
+  expect(() => loadConfig({ ...VALID_SETTINGS, GEMINI_API_KEY: key })).toThrow(/GEMINI_API_KEY: Must be one line/);
+  if (key) expect(() => loadConfig({ ...VALID_SETTINGS, GEMINI_API_KEY: key })).not.toThrow(key);
+});
+
+test('the Gemini key is optional', () => {
+  expect(loadConfig(VALID_SETTINGS).GEMINI_API_KEY).toBeUndefined();
+  expect(loadConfig({ ...VALID_SETTINGS, GEMINI_API_KEY: 'AQ.abc-123_x' }).GEMINI_API_KEY).toBe('AQ.abc-123_x');
+});

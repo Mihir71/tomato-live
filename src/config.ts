@@ -16,6 +16,9 @@ const settingsSchema = z.object({
   EVAL_ENABLED: z.stringbool().default(false),
   // The password of the test accounts in the README. Without it, no test accounts are created.
   DEMO_PASSWORD: z.string().min(8).optional(),
+  // For the AI in /api/support/ask. Without it, support answers without AI.
+  // It is sent in a header. A key with a line break would fail there, and the error would show it in the log.
+  GEMINI_API_KEY: z.string().regex(/^[\x21-\x7e]+$/, 'Must be one line without spaces').optional(),
 });
 
 export type Config = z.infer<typeof settingsSchema>;

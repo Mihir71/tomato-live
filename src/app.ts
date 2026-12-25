@@ -15,6 +15,7 @@ import { loginRoutes } from './auth/login.ts';
 import { orderRoutes } from './orders/order-routes.ts';
 import { paymentRoutes } from './payments/payment-routes.ts';
 import { riderLocationRoutes } from './riders/rider-location-routes.ts';
+import { supportRoutes } from './support/support-routes.ts';
 import { trackRoutes } from './tracking/track-routes.ts';
 import type { Tracker } from './tracking/tracker.ts';
 
@@ -55,7 +56,7 @@ export function buildApp(
 // Adds the routes that need Postgres or Redis. Both connections log through the app, so the app is built first.
 export function registerRoutes(
   app: FastifyInstance,
-  config: Pick<Config, 'EVAL_ENABLED' | 'PAYMENT_WEBHOOK_SECRET'>,
+  config: Pick<Config, 'EVAL_ENABLED' | 'PAYMENT_WEBHOOK_SECRET' | 'GEMINI_API_KEY'>,
   pool: Pool,
   redis: Redis,
   dispatcher: Dispatcher,
@@ -67,5 +68,6 @@ export function registerRoutes(
   app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
   app.register(riderLocationRoutes, { redis });
   app.register(offerRoutes, { pool, tracker });
+  app.register(supportRoutes, { pool, redis, geminiApiKey: config.GEMINI_API_KEY });
   if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }

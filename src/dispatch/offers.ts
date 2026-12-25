@@ -35,7 +35,8 @@ export async function acceptOffer(pool: Pool, offerId: string, riderId: string):
     if (status === 'WITHDRAWN') throw new AppError(409, 'OFFER_WITHDRAWN', 'This order was cancelled');
     if (expired) throw new AppError(409, 'OFFER_EXPIRED', `This offer was open for ${SECONDS_TO_ACCEPT} seconds and has expired`);
 
-    await client.query("UPDATE offers SET status = 'ACCEPTED' WHERE id = $1", [offerId]);
+    // From now on, expires_at says when the rider accepted. The delay reasons need that time.
+    await client.query("UPDATE offers SET status = 'ACCEPTED', expires_at = now() WHERE id = $1", [offerId]);
     await client.query('UPDATE orders SET rider_id = $2 WHERE id = $1', [offer.order_id, riderId]);
     return { order_id: offer.order_id };
   });
