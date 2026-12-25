@@ -360,3 +360,5 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **Simulator,** 100 riders, 300 orders in 2 minutes and 300 customers following live, app limited to 0.1 CPU and 512 MB on the laptop, two runs at the same time: all delivered, every stream ended correctly, no failed requests. From the rider's request until the customer saw the pickup: half within 2.3 seconds, 95% within 5.2 seconds. An app with more CPU is faster.
 
 **Cost:** with only 0.1 CPU and 300 followers, riders see new orders several times later than without followers (one review measured about 30 instead of 7 seconds on a busy laptop). Nothing is lost and no request fails. More CPU solves it.
+
+**Live check (25 Dec),** 100 riders, 300 orders in 2 minutes and 300 customers following live, from the laptop against the free server: 300 of 300 delivered, no failed requests, every stream ended correctly. A rider saw an order within 1.4 seconds for half of them and 2.1 seconds for 95%. The customer saw the pickup within 0.1 seconds for half and 0.6 seconds for 95%. So the slowdown we measured on the laptop at 0.1 CPU did not appear on the real server in this run.
