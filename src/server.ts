@@ -1,8 +1,8 @@
 import { buildApp, registerRoutes } from './app.ts';
 import { loadConfig } from './config.ts';
-import { saveDemoAccounts } from './demo-accounts.ts';
-import { createPool, migrate } from './postgres.ts';
-import { connectRedis } from './redis.ts';
+import { saveDemoAccounts } from './auth/demo-accounts.ts';
+import { createPool, migrate } from './shared/postgres.ts';
+import { connectRedis } from './shared/redis.ts';
 import { shutDown } from './shutdown.ts';
 
 // Listen on every network interface: inside a container, localhost is unreachable from outside.

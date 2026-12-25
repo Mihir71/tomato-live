@@ -1,6 +1,6 @@
 import jwt from '@fastify/jwt';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AppError } from './errors.ts';
+import { AppError } from '../shared/errors.ts';
 
 export type Role = 'customer' | 'restaurant' | 'rider' | 'admin';
 export type User = { id: string; role: Role };

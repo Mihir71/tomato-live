@@ -2,7 +2,7 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { createToken, type User } from './auth.ts';
-import { AppError, errorResponseSchema } from './errors.ts';
+import { AppError, errorResponseSchema } from '../shared/errors.ts';
 import { passwordMatches } from './passwords.ts';
 
 const loginRequestSchema = z.object({

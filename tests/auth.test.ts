@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
-import { createToken, requireRole, type Role } from '../src/auth.ts';
+import { createToken, requireRole, type Role } from '../src/auth/auth.ts';
 
 const JWT_SECRET = 'a-secret-used-only-in-the-tests-123';
 const SEVEN_DAYS_IN_SECONDS = 7 * 24 * 60 * 60;

@@ -6,9 +6,9 @@ import type { Redis } from 'ioredis';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildApp, registerRoutes } from '../src/app.ts';
-import { createToken, type Role } from '../src/auth.ts';
-import { connectRedis } from '../src/redis.ts';
-import { findNearestRiders, saveRiderLocation } from '../src/rider-locations.ts';
+import { createToken, type Role } from '../src/auth/auth.ts';
+import { connectRedis } from '../src/shared/redis.ts';
+import { findNearestRiders, saveRiderLocation } from '../src/riders/rider-locations.ts';
 
 const REDIS_PORT = 6379;
 // Database 1 of the local Redis, so these tests never touch the positions of an app running on this computer.

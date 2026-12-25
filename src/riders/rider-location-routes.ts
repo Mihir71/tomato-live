@@ -1,9 +1,9 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import { NEEDS_TOKEN, requireRole } from './auth.ts';
-import { AppError, errorResponseSchema } from './errors.ts';
-import { locationSchema } from './location.ts';
+import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
+import { AppError, errorResponseSchema } from '../shared/errors.ts';
+import { locationSchema } from '../shared/location.ts';
 import { saveRiderLocation } from './rider-locations.ts';
 
 export const riderLocationRoutes: FastifyPluginCallbackZod<{ redis: Redis }> = (app, { redis }, done) => {

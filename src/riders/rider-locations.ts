@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import type { Location } from './location.ts';
+import type { Location } from '../shared/location.ts';
 
 // Rider id -> latest position.
 const POSITIONS_KEY = 'riders:positions';

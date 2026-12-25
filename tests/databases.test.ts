@@ -7,8 +7,8 @@ import { pathToFileURL } from 'node:url';
 import type pg from 'pg';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { buildApp } from '../src/app.ts';
-import { createPool, migrate } from '../src/postgres.ts';
-import { connectRedis } from '../src/redis.ts';
+import { createPool, migrate } from '../src/shared/postgres.ts';
+import { connectRedis } from '../src/shared/redis.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
 
 // The local Redis from docker-compose.yml. Fixed here so tests can never touch a live one.

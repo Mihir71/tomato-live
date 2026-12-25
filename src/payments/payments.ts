@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { AppError } from './errors.ts';
-import { readOrder } from './orders.ts';
+import { AppError } from '../shared/errors.ts';
+import { readOrder } from '../orders/orders.ts';
 
 export const PAYMENT_SUCCEEDED = 'payment.succeeded';
 

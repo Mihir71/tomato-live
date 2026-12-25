@@ -5,7 +5,7 @@ import pg from 'pg';
 // Long enough for a sleeping Neon database to wake, short enough that a request never hangs.
 const CONNECT_TIMEOUT_MS = 10_000;
 
-const MIGRATIONS_FOLDER = new URL('../migrations/', import.meta.url);
+const MIGRATIONS_FOLDER = new URL('../../migrations/', import.meta.url);
 
 // Any fixed number works, as long as nothing else in this database locks on the same one.
 const MIGRATION_LOCK_ID = 7001;

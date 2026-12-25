@@ -283,3 +283,11 @@ Lua saves 0.6 ms but adds a second language to explain. The distance is a straig
 | 1 | 840 (a big city, our estimate) | 3 ms | 7 ms |
 
 **Learned:** a new test proves something only after it has failed on the broken code.
+
+## Folders by feature (25 Dec)
+
+**Changed:** all 20 source files were in one folder. Now each feature has its own: `auth`, `orders`, `payments`, `riders`, `eval`, and `shared` for what several of them use. Only file places, import lines and the path to `migrations` changed.
+
+**Why now:** dispatch, tracking and support would add many more files.
+
+**Left out:** layers such as controllers, services and repositories. For a project this small they add files without solving a problem.

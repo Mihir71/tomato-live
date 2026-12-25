@@ -2,7 +2,7 @@
 // Usage: npm run pay -- <order id> <amount in rupees>
 // API_URL chooses another app. PAYMENT_WEBHOOK_SECRET must be the same as that app's.
 import { randomUUID } from 'node:crypto';
-import { signWebhook } from '../src/webhook-signature.ts';
+import { signWebhook } from '../src/payments/webhook-signature.ts';
 
 const [orderId, amount] = process.argv.slice(2);
 const secret = process.env.PAYMENT_WEBHOOK_SECRET;

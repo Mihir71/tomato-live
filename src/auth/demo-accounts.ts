@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { Role } from './auth.ts';
 import { hashPassword } from './passwords.ts';
-import { inTransaction } from './postgres.ts';
+import { inTransaction } from '../shared/postgres.ts';
 
 // The accounts listed in the README. Addresses ending in .test can never belong to a real person.
 const DEMO_ACCOUNTS: { email: string; role: Role }[] = [

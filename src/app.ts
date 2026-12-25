@@ -4,15 +4,15 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
-import { registerAuth } from './auth.ts';
+import { registerAuth } from './auth/auth.ts';
 import type { Config } from './config.ts';
-import { registerErrorHandling } from './errors.ts';
-import { evalRoutes } from './eval.ts';
+import { registerErrorHandling } from './shared/errors.ts';
+import { evalRoutes } from './eval/eval.ts';
 import { healthRoutes } from './health.ts';
-import { loginRoutes } from './login.ts';
-import { orderRoutes } from './order-routes.ts';
-import { paymentRoutes } from './payment-routes.ts';
-import { riderLocationRoutes } from './rider-location-routes.ts';
+import { loginRoutes } from './auth/login.ts';
+import { orderRoutes } from './orders/order-routes.ts';
+import { paymentRoutes } from './payments/payment-routes.ts';
+import { riderLocationRoutes } from './riders/rider-location-routes.ts';
 
 // Errors are logged, but not every request: on Render's 0.1 CPU those two lines per request slow everything down.
 const DEFAULT_OPTIONS: FastifyServerOptions = {

@@ -1,10 +1,10 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { createToken, type Role } from './auth.ts';
-import { errorResponseSchema } from './errors.ts';
-import { locationSchema } from './location.ts';
-import { inTransaction } from './postgres.ts';
+import { createToken, type Role } from '../auth/auth.ts';
+import { errorResponseSchema } from '../shared/errors.ts';
+import { locationSchema } from '../shared/location.ts';
+import { inTransaction } from '../shared/postgres.ts';
 
 // Stops one call from filling the free database. The graders need about 100 riders.
 const MAX_ACTORS_PER_ROLE = 1000;

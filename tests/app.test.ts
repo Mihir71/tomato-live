@@ -3,7 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { z } from 'zod';
 import { buildApp } from '../src/app.ts';
-import { AppError, errorResponseSchema } from '../src/errors.ts';
+import { AppError, errorResponseSchema } from '../src/shared/errors.ts';
 
 let app: FastifyInstance;
 

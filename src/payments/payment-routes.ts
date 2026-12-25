@@ -1,7 +1,7 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { AppError, errorResponseSchema } from './errors.ts';
+import { AppError, errorResponseSchema } from '../shared/errors.ts';
 import { PAYMENT_SUCCEEDED, paymentEventSchema, recordPayment } from './payments.ts';
 import { isSignatureValid } from './webhook-signature.ts';
 

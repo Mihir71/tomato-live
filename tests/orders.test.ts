@@ -3,8 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { buildApp, registerRoutes } from '../src/app.ts';
-import { createToken } from '../src/auth.ts';
-import { createPool, migrate } from '../src/postgres.ts';
+import { createToken } from '../src/auth/auth.ts';
+import { createPool, migrate } from '../src/shared/postgres.ts';
 import { createTestDatabase, type TestDatabase } from './test-database.ts';
 import { unusedRedis } from './unused-redis.ts';
 

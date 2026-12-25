@@ -1,8 +1,8 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { NEEDS_TOKEN, requireRole } from './auth.ts';
-import { AppError, errorResponseSchema } from './errors.ts';
+import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
+import { AppError, errorResponseSchema } from '../shared/errors.ts';
 import {
   changeStatus,
   createOrder,

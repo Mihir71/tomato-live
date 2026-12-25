@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
-import type { Role, User } from './auth.ts';
-import { AppError } from './errors.ts';
-import { locationSchema } from './location.ts';
-import { inTransaction } from './postgres.ts';
+import type { Role, User } from '../auth/auth.ts';
+import { AppError } from '../shared/errors.ts';
+import { locationSchema } from '../shared/location.ts';
+import { inTransaction } from '../shared/postgres.ts';
 
 // With these limits the largest total is 1,000,000,000 paise, which fits the integer column.
 const MAX_ITEMS = 50;
