@@ -334,3 +334,29 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **Known limit:** if ten or more riders become free at the same instant, some waiting orders get their offer up to 10 seconds later. No order is lost.
 
 **Learned:** when a test tool reports a problem, check the tool too.
+
+## Part 6: live tracking and ETA (25 Dec)
+
+**Built:** `GET /api/orders/:id/track`, a stream of server-sent events. The people of an order see its status, the rider's position and the ETA change live.
+
+**Choices:**
+- Server-sent events, not WebSocket: news goes only one way, and it is normal HTTP.
+- Every message holds the full picture. A client that reconnects or misses a message has nothing to repair.
+- News travels through Redis channels, so it does not matter which copy of the app the customer is connected to.
+- Positions never touch Postgres. A status change reads the order once, and the streams share the answer.
+- A message is repeated every 5 seconds. This keeps the connection open and shows when a rider has gone silent.
+
+**ETA rule:** straight line x 1.4 (roads bend), at 20 km/h, plus 2 minutes to hand over the food. Without a rider: plus 5 minutes to find one, and 15 minutes of cooking if the food is not ready. These are our estimates. `rough` means no rider yet, `live` means a fresh position, `stale` means 15 seconds or more of silence. Without any position there is no ETA.
+
+**Mistakes found and fixed:**
+- Two tests were missing: a late old position, or a slow database read, could have replaced newer news without any test noticing.
+- The framework also answers HEAD requests for every GET address. For our stream it left the stream open until the order ended. HEAD is now switched off there.
+- If Redis or Postgres failed at the exact moment of a change, a stream could keep showing the old status until a rider came online. Now the app remembers such orders and announces them again.
+- The simulator did not notice streams that never ended, and it started its clock too late, so our first speed numbers were too good (0.8 instead of 2.3 seconds).
+- A client that stopped reading could block closing the app. Now its connection is cut. The first fix forgot clients whose order was already delivered; the second review found that.
+- After stopping a stream, the test client opened a spare connection, and closing the app waited for it. The tests use a simpler client now.
+- The first version of the new test failed although the code was right, because it waited for a promise instead of looking at it.
+
+**Simulator,** 100 riders, 300 orders in 2 minutes and 300 customers following live, app limited to 0.1 CPU and 512 MB on the laptop, two runs at the same time: all delivered, every stream ended correctly, no failed requests. From the rider's request until the customer saw the pickup: half within 2.3 seconds, 95% within 5.2 seconds. An app with more CPU is faster.
+
+**Cost:** with only 0.1 CPU and 300 followers, riders see new orders several times later than without followers (one review measured about 30 instead of 7 seconds on a busy laptop). Nothing is lost and no request fails. More CPU solves it.

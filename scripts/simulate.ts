@@ -1,4 +1,5 @@
-// Plays a busy evening against a running app: riders move, orders arrive, and riders accept and deliver them.
+// Plays a busy evening against a running app: riders move, orders arrive, riders accept and deliver them,
+// and every customer follows the order live.
 // Usage: npm run simulate
 // Change it with RIDERS, ORDERS, ORDER_SECONDS and API_URL. The app needs EVAL_ENABLED=true and the same PAYMENT_WEBHOOK_SECRET.
 import { randomUUID } from 'node:crypto';
@@ -23,6 +24,7 @@ const CHECK_OFFERS_SECONDS = 2;
 const DELIVERY_SECONDS = 10; // much faster than real life, so the test stays short
 const IGNORED_OFFER_SHARE = 0.05; // riders do not react to 5% of the offers, so some run out of time
 const GIVE_UP_AFTER_SECONDS = 180;
+const STREAMS_END_WITHIN_SECONDS = 10; // after the last delivery
 const REQUEST_TIMEOUT_MS = 30_000;
 const SHOW_PROGRESS_EVERY_MS = 15_000;
 
@@ -43,6 +45,10 @@ const acceptedBy = new Map<string, Set<string>>();
 const deliveredOrders = new Set<string>();
 let failedDeliveries = 0;
 const olderOrders = new Set<string>();
+const pickedUpAt = new Map<string, number>();
+const secondsToCustomer: number[] = []; // from the rider's request until the customer sees the pickup
+let positionsSeen = 0;
+let openStreamCount = 0;
 const problems: string[] = [];
 
 async function call(method: string, path: string, token?: string, body?: object, headers: Record<string, string> = {}) {
@@ -74,6 +80,37 @@ async function pay(orderId: string, amount: number): Promise<void> {
   await call('POST', '/api/payments/webhook', undefined, body, { 'x-signature': `t=${seconds},v1=${signature}` });
 }
 
+// The customer follows the order live until it is delivered.
+async function follow(orderId: string, customer: Actor): Promise<void> {
+  openStreamCount++;
+  let status = '';
+  try {
+    const response = await fetch(`${API_URL}/api/orders/${orderId}/track`, {
+      headers: { authorization: `Bearer ${customer.token}` },
+    });
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    let text = '';
+    for await (const chunk of response.body!.pipeThrough(new TextDecoderStream())) {
+      text += chunk;
+      const messages = text.split('\n\n');
+      text = messages.pop()!;
+      for (const message of messages) {
+        const update = JSON.parse(message.slice('data: '.length));
+        if (update.rider_location) positionsSeen++;
+        if (update.status === 'PICKED_UP' && status !== 'PICKED_UP') {
+          secondsToCustomer.push((Date.now() - pickedUpAt.get(orderId)!) / 1000);
+        }
+        status = update.status;
+      }
+    }
+    if (status !== 'DELIVERED') problems.push(`The stream of order ${orderId} ended at ${status}`);
+  } catch (error) {
+    problems.push(`The stream of order ${orderId} broke: ${(error as Error).message}`);
+  } finally {
+    openStreamCount--;
+  }
+}
+
 async function placeOrder(customer: Actor, restaurant: Actor): Promise<void> {
   const body = { restaurant_id: restaurant.id, items: [{ name: 'Thali', price: 150, quantity: 1 }], drop: CITY_CENTRE };
   const placed = await call('POST', '/api/orders', customer.token, body, { 'idempotency-key': randomUUID() });
@@ -82,6 +119,7 @@ async function placeOrder(customer: Actor, restaurant: Actor): Promise<void> {
     return;
   }
   const order = placed.json;
+  void follow(order.id, customer);
   await pay(order.id, order.total);
   await call('POST', `/api/orders/${order.id}/status`, restaurant.token, { status: 'ACCEPTED' });
   const ready = await call('POST', `/api/orders/${order.id}/status`, restaurant.token, { status: 'READY' });
@@ -116,6 +154,7 @@ async function ride(rider: Actor): Promise<void> {
     acceptedBy.set(offer.order_id, (acceptedBy.get(offer.order_id) ?? new Set()).add(rider.id));
     carrying++;
     if (carrying > RIDER_CAPACITY) problems.push(`Rider ${rider.id} carried ${carrying} orders`);
+    pickedUpAt.set(offer.order_id, Date.now());
     await call('POST', `/api/orders/${offer.order_id}/status`, rider.token, { status: 'PICKED_UP' });
     await sleep(DELIVERY_SECONDS * 1000);
     carrying--; // before the request, because the app may give the place away before we read the answer
@@ -177,17 +216,24 @@ ordersStillArriving = false;
 await Promise.race([allRiders, sleep(GIVE_UP_AFTER_SECONDS * 1000)]);
 clearInterval(progress);
 
-const secondsToOffer = [...offeredAt]
-  .map(([orderId, time]) => Math.max(0, time - (readyAt.get(orderId) ?? time)) / 1000)
-  .sort((first, second) => first - second);
-const percentile = (share: number) => secondsToOffer[Math.floor(secondsToOffer.length * share)]?.toFixed(1);
+for (let second = 0; second < STREAMS_END_WITHIN_SECONDS && openStreamCount > 0; second++) await sleep(1000);
+if (openStreamCount > 0) problems.push(`${openStreamCount} streams did not end after the delivery`);
+
+const secondsToOffer = [...offeredAt].map(([orderId, time]) => Math.max(0, time - (readyAt.get(orderId) ?? time)) / 1000);
+function summarize(seconds: number[]): string {
+  const sorted = seconds.sort((first, second) => first - second);
+  const percentile = (share: number) => sorted[Math.floor(sorted.length * share)]?.toFixed(1);
+  return `half under ${percentile(0.5)}, 95% under ${percentile(0.95)}, slowest ${sorted.at(-1)?.toFixed(1)}`;
+}
 for (const [orderId, riderIds] of acceptedBy) {
   if (riderIds.size > 1) problems.push(`Order ${orderId} was given to ${riderIds.size} riders`);
 }
 if (deliveredOrders.size < ORDER_COUNT) problems.push(`${ORDER_COUNT - deliveredOrders.size} orders were not delivered`);
 
 console.log(`Delivered: ${deliveredOrders.size} of ${ORDER_COUNT}`);
-console.log(`Seconds until a rider saw the order: half under ${percentile(0.5)}, 95% under ${percentile(0.95)}, slowest ${secondsToOffer.at(-1)?.toFixed(1)}`);
+console.log(`Seconds until a rider saw the order: ${summarize(secondsToOffer)}`);
+console.log(`Seconds until the customer saw the pickup: ${summarize(secondsToCustomer)} (${secondsToCustomer.length} orders)`);
+console.log(`Rider positions seen by customers: ${positionsSeen}`);
 if (olderOrders.size > 0) console.log(`Also delivered ${olderOrders.size} orders from before this run`);
 console.log(`Failed requests: ${failedRequests.length}`);
 for (const failedRequest of failedRequests.slice(0, 10)) console.log(`  ${failedRequest}`);

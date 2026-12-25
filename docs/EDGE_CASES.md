@@ -33,9 +33,9 @@ A case is closed only when the last column names a passing test.
 | 27 | 5 | Every rider ignored the offer | A new round starts | `tests/dispatch.test.ts`: when every rider ignored the order, a new round starts with the nearest |
 | 28 | 5 | Job lost, duplicated, or worker crashes midway | The worker adds missing orders to the queue every 30 seconds | `tests/dispatch.test.ts`: orders missing in the queue are found at the start and while the app runs; many workers on one order make one offer |
 | 29 | 5 | Redis restarts and loses everything | READY orders still dispatched | `tests/dispatch.test.ts`: orders missing in the queue are found at the start and while the app runs |
-| 30 | 6 | Client reconnects | Full snapshot first | |
-| 31 | 6 | Subscribe to a finished order | Final state, then close | |
-| 32 | 6 | Rider location is stale | ETA marked stale, never invented | |
+| 30 | 6 | Client reconnects | Full snapshot first | `tests/tracking.test.ts`: a client that reconnects gets the full picture first |
+| 31 | 6 | Subscribe to a finished order | Final state, then close | `tests/tracking.test.ts`: following a finished order gives the final state, then the stream ends |
+| 32 | 6 | Rider location is stale | ETA marked stale, never invented | `tests/tracking.test.ts`: the ETA of a silent rider becomes stale ...; with a rider whose position is unknown there is no invented ETA |
 | 33 | 7 | AI is down or slow | Template answer from real data | |
 | 34 | 7 | AI states a wrong status | Blocked and replaced | |
 | 35 | 7 | Question asks about someone else's order | Refused | |
@@ -79,3 +79,12 @@ A case is closed only when the last column names a passing test.
 | 73 | 5 | A place becomes free while an order waits | The oldest waiting orders are looked at at once, also when the very oldest has no rider near | `tests/dispatch.test.ts`: a delivered order frees a place for a waiting order at once, also when older orders have no rider near |
 | 74 | 5 | Orders wait while no rider is online | No Postgres queries, so the free database can sleep | `tests/dispatch.test.ts`: while no rider is online, a waiting order does not use Postgres |
 | 75 | 5 | One order hangs, or its database connection dies silently | The query fails after 10 seconds, other orders go on | `tests/dispatch.test.ts`: one order that hangs does not stop the others |
+| 76 | 6 | The customer is connected to another copy of the app | Updates arrive through Redis | `tests/tracking.test.ts`: updates reach a customer who is connected to another copy of the app |
+| 77 | 6 | A client reads too slowly, or leaves | It misses messages and the memory stays small; a left stream is forgotten | `tests/tracking.test.ts`: a client that does not read cannot fill the memory ... |
+| 78 | 6 | The app closes while streams are open | The streams end, the client reconnects to the new copy | `tests/tracking.test.ts`: closing the app ends the open streams ... |
+| 79 | 6 | Redis is away while an order changes | The change is saved, and streams catch up | `tests/tracking.test.ts`: news that was lost while Redis was away is read again; without Redis a status change still works ... |
+| 80 | 6 | An old position or a slow read arrives after newer news | The newer news stays | `tests/tracking.test.ts`: news that arrives late never replaces newer news |
+| 81 | 6 | Streams are open but no rider is online | No Postgres queries | `tests/tracking.test.ts`: an open stream does not use Postgres while no rider is online |
+| 82 | 6 | Announcing a change, or reading it, fails once | It is announced again within seconds, also while no rider is online | `tests/tracking.test.ts`: news that failed once is announced again, also while no rider is online |
+| 83 | 6 | HEAD request to the stream | 404, no stream stays open | `tests/tracking.test.ts`: a HEAD request opens no stream |
+| 84 | 6 | A client stops reading, then the app closes, before or after the delivery | Closing does not wait for it | `tests/tracking.test.ts`: a client that has stopped reading does not block closing the app |
