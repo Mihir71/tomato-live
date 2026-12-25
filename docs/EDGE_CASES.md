@@ -36,10 +36,10 @@ A case is closed only when the last column names a passing test.
 | 30 | 6 | Client reconnects | Full snapshot first | `tests/tracking.test.ts`: a client that reconnects gets the full picture first |
 | 31 | 6 | Subscribe to a finished order | Final state, then close | `tests/tracking.test.ts`: following a finished order gives the final state, then the stream ends |
 | 32 | 6 | Rider location is stale | ETA marked stale, never invented | `tests/tracking.test.ts`: the ETA of a silent rider becomes stale ...; with a rider whose position is unknown there is no invented ETA |
-| 33 | 7 | AI is down or slow | Template answer from real data | |
-| 34 | 7 | AI states a wrong status | Blocked and replaced | |
-| 35 | 7 | Question asks about someone else's order | Refused | |
-| 36 | 7 | Prompt injection in the question | Tools stay limited to own order | |
+| 33 | 7 | AI is down or slow | Template answer from real data | `tests/support.test.ts`: the fixed answer is used when the AI answers with an error / never answers |
+| 34 | 7 | AI states a wrong status | Blocked and replaced | `tests/support.test.ts`: an answer that is not true or not checkable is replaced |
+| 35 | 7 | Question asks about someone else's order | Refused | `tests/support.test.ts`: strangers and broken questions are refused before the AI is asked |
+| 36 | 7 | Prompt injection in the question | Tools stay limited to own order | `tests/support.test.ts`: an answer that is not true or not checkable is replaced; strangers and broken questions are refused |
 | 37 | 8 | Graders' simulator load | Never rate limited | |
 | 38 | 0 | `PORT` is empty, not a number, or outside 1-65535 | App refuses to start and names the setting | `tests/config.test.ts`: refuses PORT "..." and names the setting |
 | 39 | 0 | Redis accepts the connection at startup but never answers | App stops after a few seconds with a clear log line | `tests/databases.test.ts`: connecting fails when Redis accepts the connection but never answers |
@@ -88,3 +88,12 @@ A case is closed only when the last column names a passing test.
 | 82 | 6 | Announcing a change, or reading it, fails once | It is announced again within seconds, also while no rider is online | `tests/tracking.test.ts`: news that failed once is announced again, also while no rider is online |
 | 83 | 6 | HEAD request to the stream | 404, no stream stays open | `tests/tracking.test.ts`: a HEAD request opens no stream |
 | 84 | 6 | A client stops reading, then the app closes, before or after the delivery | Closing does not wait for it | `tests/tracking.test.ts`: a client that has stopped reading does not block closing the app |
+| 85 | 7 | Two steps of an order were slow | One reason: the step furthest over its limit | `tests/support.test.ts`: delay reason: two slow steps |
+| 86 | 7 | Question about a cancelled order | Never called late | `tests/support.test.ts`: a cancelled order is never called late |
+| 87 | 7 | Rider is silent, or their position is unknown | Careful ETA, or none | `tests/support.test.ts`: a silent rider gives a careful ETA, and an unknown position gives none |
+| 88 | 7 | Redis fails during a question | Answer without ETA | `tests/support.test.ts`: support still answers when Redis fails |
+| 89 | 7 | No Gemini key | The app starts, support answers without AI | `tests/support.test.ts`: without a key, no request is sent |
+| 90 | 7 | Private data in the AI request | We send no ids, tokens or positions | `tests/support.test.ts`: no ids, tokens or positions are sent to the AI |
+| 91 | 7 | A rider accepts through an old copy of the app during a deployment | Delay reason stays right, at most 30 seconds off | The time is read from the offer, which every version saves |
+| 92 | 7 | Order is cancelled while a question is answered | Answer describes the moment of the question | `tests/support.test.ts`: an order cancelled during the question is not called "not late" |
+| 93 | 7 | Gemini key pasted with a line break | App refuses to start, key is not shown | `tests/config.test.ts`: refuses the broken Gemini key |

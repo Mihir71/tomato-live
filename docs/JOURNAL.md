@@ -362,3 +362,19 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **Cost:** with only 0.1 CPU and 300 followers, riders see new orders several times later than without followers (one review measured about 30 instead of 7 seconds on a busy laptop). Nothing is lost and no request fails. More CPU solves it.
 
 **Live check (25 Dec),** 100 riders, 300 orders in 2 minutes and 300 customers following live, from the laptop against the free server: 300 of 300 delivered, no failed requests, every stream ended correctly. A rider saw an order within 1.4 seconds for half of them and 2.1 seconds for 95%. The customer saw the pickup within 0.1 seconds for half and 0.6 seconds for 95%. So the slowdown we measured on the laptop at 0.1 CPU did not appear on the real server in this run.
+
+## Part 7: AI support
+
+**What we built.** `POST /api/support/ask` answers questions about one order. `GET /api/support/delays` shows admins which orders are late and why.
+
+**How the AI stays honest.** Our code turns the order's data into finished, true sentences. The AI calls two tools to get them, picks the ones that answer the question, and may add only polite words from a fixed list. Any other word, and the customer gets the same facts without AI. So the AI cannot invent a status, even if the question tells it to.
+
+**Delay reasons are rules, not AI.** An order has six steps, each with a time limit. The reason is the step that is furthest over its limit. The rule runs inside Postgres: with 200,000 orders and 5,000 late ones, the list took about 140 ms on the laptop.
+
+**What we learned**
+- We first wanted to search the AI's answer for wrong words. There is always a wrong word that you forget, so we turned it around: only known words are allowed.
+- The model we had chosen was overloaded in both tries. A smaller one, `gemini-3.5-flash-lite`, answered in 1.5 to 6 seconds for two requests. In one test 13 of 14 questions got an AI answer, and one was too slow.
+- The free plan refused us after 8 questions in half a minute. The customer then simply gets the fixed answer.
+- We did not store when a rider accepted, so we could not tell a long search from a slow pickup. Our first answer was a new column. All three reviews found the same bug in it: during a deployment, the old copy of the app does not fill the column, and those orders would be called late forever. With a million orders, adding it would also have blocked all orders for 16 seconds. The `offers` table already holds the end of every offer, so now accepting saves the time there. No new column, no migration.
+- A key pasted with a line break would have appeared in the log. The app now refuses such a key at the start, without showing it.
+- Many tests suddenly failed with timeouts. The code from before Part 7 failed too: the laptop's disk was very slow. With Postgres in memory all tests passed in 16 seconds.
