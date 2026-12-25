@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 
@@ -28,6 +28,12 @@ export class AppError extends Error {
 
 function errorResponse(code: string, message: string, details?: ErrorDetails): ErrorResponse {
   return { error: { code, message, details } };
+}
+
+// An address that Fastify cannot read, such as /%zz, never reaches a route or the error handler below.
+// Fastify's own message is not used, because it repeats the query string, which can hold private data.
+export function sendAddressError(error: FastifyError, _request: FastifyRequest, reply: FastifyReply): void {
+  reply.code(error.statusCode ?? 400).send(errorResponse('BAD_REQUEST', 'The address is not valid'));
 }
 
 export function registerErrorHandling(app: FastifyInstance): void {

@@ -18,6 +18,7 @@ beforeEach(() => {
   app.get('/test/app-error', () => {
     throw new AppError(409, 'ILLEGAL_TRANSITION', 'Not allowed');
   });
+  app.get('/test/orders/:id', () => 'ok');
   app.get('/test/crash', () => {
     throw new Error('secret database detail');
   });
@@ -65,6 +66,17 @@ test('broken JSON gives 400 in the standard format', async () => {
   });
   expect(response.statusCode).toBe(400);
   expect(errorResponseSchema.parse(response.json()).error.code).toBe('BAD_REQUEST');
+});
+
+test('an address that cannot be read gives an error in the standard format', async () => {
+  const unreadable = await app.inject('/api/%zz?token=private');
+  expect(unreadable.statusCode).toBe(400);
+  expect(errorResponseSchema.parse(unreadable.json()).error.code).toBe('BAD_REQUEST');
+  expect(unreadable.body).not.toContain('private');
+
+  const tooLong = await app.inject(`/test/orders/${'1'.repeat(200)}`);
+  expect(tooLong.statusCode).toBe(414);
+  expect(errorResponseSchema.parse(tooLong.json()).error.code).toBe('BAD_REQUEST');
 });
 
 test('our own errors keep their status and code', async () => {

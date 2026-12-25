@@ -104,3 +104,4 @@ A case is closed only when the last column names a passing test.
 | 98 | 8 | Many people ask support at once | Seven AI answers per minute, at most five for one user, then the fixed answer | `tests/support.test.ts`: the AI gets seven questions per minute, at most five from one user |
 | 99 | 7 | The AI thinks that a question is about something else | The facts come with the refusal | `tests/support.test.ts`: an AI answer that only refuses the question still brings the facts |
 | 100 | 8 | A home with IPv6 has very many addresses | Not possible today: the live app has only IPv4 addresses | Checked in DNS on 25 Dec |
+| 101 | 1 | An address that cannot be read, such as `/api/%zz`, or with a part that is too long | 400 or 414 in the standard error format, without repeating the address | `tests/app.test.ts`: an address that cannot be read gives an error in the standard format |

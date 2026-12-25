@@ -395,3 +395,7 @@ No order had two riders and no rider was above capacity. The first run counted 3
 - `x-forwarded-for` can hold an address that the caller made up. Cloudflare stands in front of our server and writes the real one in `cf-connecting-ip`. We tried to fake that header on the live app, and Cloudflare answered 403.
 - The first review found that one user could take all AI answers. A limit per user does not protect something that all users share.
 - At first a silent Redis cost a request two more seconds. An old test for positions found it.
+
+**Live check (25 Dec):** of 12 wrong logins, each with another made-up `x-forwarded-for`, numbers 11 and 12 got 429. "Why is it late?" got a real answer. The simulator delivered 300 of 300 orders with no failed request and no 429. A rider saw an order within 1.2 seconds for half of them and 2.1 seconds for 95%.
+
+**One more error format.** While checking the README we found that an address such as `/api/%zz` got Fastify's own error format. Now it gets ours. The first version of the fix repeated the whole address in the message, with any private data in it. Our test found that, so the message is now a fixed text.

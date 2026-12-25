@@ -8,7 +8,7 @@ import { registerAuth } from './auth/auth.ts';
 import type { Config } from './config.ts';
 import type { Dispatcher } from './dispatch/dispatcher.ts';
 import { offerRoutes } from './dispatch/offer-routes.ts';
-import { registerErrorHandling } from './shared/errors.ts';
+import { registerErrorHandling, sendAddressError } from './shared/errors.ts';
 import { evalRoutes } from './eval/eval.ts';
 import { healthRoutes } from './health.ts';
 import { loginRoutes } from './auth/login.ts';
@@ -30,7 +30,7 @@ export function buildApp(
   config: Pick<Config, 'JWT_SECRET'>,
   options: FastifyServerOptions = DEFAULT_OPTIONS,
 ): FastifyInstance {
-  const app = Fastify(options);
+  const app = Fastify({ ...options, frameworkErrors: sendAddressError });
 
   // Zod schemas check requests, shape responses and describe the API in /docs.
   app.setValidatorCompiler(validatorCompiler);

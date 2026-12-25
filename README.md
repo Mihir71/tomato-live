@@ -94,7 +94,7 @@ Everything is described in `/docs`. The most important addresses:
 | `GET /api/support/delays` | Admin | List late orders with their reasons |
 | `POST /api/eval/actors` | Test tools | Create test users |
 
-Amounts are in rupees. An error looks like this:
+Amounts are in rupees. The API answers every error in this format:
 
 ```json
 { "error": { "code": "ILLEGAL_TRANSITION", "message": "An order that is PLACED cannot become READY" } }
