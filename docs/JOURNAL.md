@@ -291,3 +291,37 @@ Lua saves 0.6 ms but adds a second language to explain. The distance is a straig
 **Why now:** dispatch, tracking and support would add many more files.
 
 **Left out:** layers such as controllers, services and repositories. For a project this small they add files without solving a problem.
+
+## Part 5: dispatch (25 Dec)
+
+**Built:** when an order is READY, a background worker offers it to the nearest online rider with a free place. The rider has 30 seconds, then the next rider is asked.
+
+**How two riders for one order are prevented:**
+1. Every change locks the order first, so two changes to one order happen one after the other.
+2. Taking a rider's place checks and changes the number in one step: `load + 1` only where `load < capacity`.
+3. A unique index allows one open offer per order, even if our code has a bug.
+
+**Choices:**
+- Redis only suggests who is near. Postgres decides who gets the order.
+- The queue is one Redis sorted set: order id and the time to look at it next. We first used the BullMQ package. It worked, but used about 1.8% of a CPU while doing nothing, and the free server has only 10%.
+- The queue may lose or repeat an order without harm: while a rider is online, the worker adds missing orders from Postgres every 30 seconds.
+- The steps of an offer run in one Postgres function, so the app makes one trip instead of six or more.
+- One radius of 10 km, nearest first. This gives the same result as starting small and widening, with less code.
+
+**Mistakes found and fixed:**
+- A forgotten order would have asked Postgres every 10 seconds forever and used up the free database hours. Now the worker does not ask while no rider is online.
+- The simulator said that orders had two riders. The database said no. The simulator accepted the same offer twice when the app was slow, and counted the same rider twice.
+- On an overloaded server, requests waited 10 seconds for a database connection and then failed. The limit is now 20 seconds, because a slow answer is better than a failed one.
+- One test passed with broken code, because its offer had already expired before the worker looked. It has more time now.
+- Remembering checked login tokens looked like a good idea, but a measurement showed no gain, so it was removed.
+
+**Found by the review:**
+- Orders were only put back in the queue at the start and after Redis reconnected. If the queue was emptied without a disconnect, or the connection failed just after READY was saved, the order waited until a restart. Now the worker checks every 30 seconds, for any reason. This also needed less code than before.
+- A free place woke only the oldest order. If no rider could reach that one, the others waited 10 seconds. Now it wakes five.
+- A database query without an answer waited forever, and dispatch with it. Now it fails after 10 seconds and the order is tried again.
+
+**Simulator,** 100 riders and 300 orders in 2 minutes, app limited to 0.1 CPU and 512 MB on the laptop, four runs, two at a time: 300 of 300 delivered in all, no order with two riders, no rider above capacity, no failed requests. Half of the orders were seen by a rider within 1.5 to 2.7 seconds, 95% within 4 to 8.3 seconds. Earlier runs on a busier laptop took 15 to 25 seconds, so only a live run shows the real speed.
+
+**Known limit:** if ten or more riders become free at the same instant, some waiting orders get their offer up to 10 seconds later. No order is lost.
+
+**Learned:** when a test tool reports a problem, check the tool too.

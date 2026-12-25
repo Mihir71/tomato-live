@@ -7,7 +7,7 @@ A case is closed only when the last column names a passing test.
 | 1 | 1 | No token, bad token, expired token | 401 in the standard error format | `tests/auth.test.ts`: ... gives 401 in the standard format; changing the role inside a token gives 401 |
 | 2 | 1 | Valid token, wrong role | 403 | `tests/auth.test.ts`: a route for restaurants and admins answers a ... with ... |
 | 3 | 1 | Customer reads another customer's order | Refused, no data leaked | `tests/orders.test.ts`: only the people of an order can read it |
-| 4 | 1 | Rider sends location or accepts as another rider | 403 | |
+| 4 | 1 | Rider sends location or accepts as another rider | 403 | `tests/dispatch.test.ts`: riders can see and accept only their own offers; `tests/rider-locations.test.ts` for positions |
 | 5 | 1 | Eval endpoint with its flag off | 404 | `tests/eval.test.ts`: the endpoint does not exist when EVAL_ENABLED is false |
 | 6 | 2 | Same idempotency key, same body, in parallel | One order, same response | `tests/orders.test.ts`: 50 requests at once with one key make one order |
 | 7 | 2 | Same key, different body | 422 | `tests/orders.test.ts`: the same key with a different order gives 422 |
@@ -23,16 +23,16 @@ A case is closed only when the last column names a passing test.
 | 17 | 3 | Restaurant accepts an unpaid order | 409 | `tests/payments.test.ts`: the restaurant can accept an order only after it is paid |
 | 18 | 4 | Coordinates out of range | 400 | `tests/rider-locations.test.ts`: a wrong position is refused |
 | 19 | 4 | Rider silent for 60 seconds | Offline, not found by the search, back with the next position | `tests/rider-locations.test.ts`: a rider silent for 60 seconds is offline and deleted, and comes back with the next position |
-| 20 | 5 | Two workers dispatch one order | One pending offer | |
-| 21 | 5 | Many orders compete for one rider | Never above capacity | |
-| 22 | 5 | Accept after 30 seconds | 409 OFFER_EXPIRED, goes to next rider | |
-| 23 | 5 | Accept races with expiry | Exactly one wins | |
-| 24 | 5 | Accept races with cancel | Consistent state, slot released | |
-| 25 | 5 | Same rider accepts twice | 200, one assignment | |
-| 26 | 5 | No rider nearby | Order waits, retries, radius widens | |
-| 27 | 5 | Every rider ignored the offer | A new round starts | |
-| 28 | 5 | Job lost, duplicated, or worker crashes midway | Sweeper recovers it | |
-| 29 | 5 | Redis restarts and loses everything | READY orders still dispatched | |
+| 20 | 5 | Two workers dispatch one order | One pending offer | `tests/dispatch.test.ts`: many workers on one order make one offer; the database itself refuses a second open offer for one order |
+| 21 | 5 | Many orders compete for one rider | Never above capacity | `tests/dispatch.test.ts`: many orders at once never fill a rider above capacity |
+| 22 | 5 | Accept after 30 seconds | 409 OFFER_EXPIRED, goes to next rider | `tests/dispatch.test.ts`: a late accept gets 409, and the order goes to the next rider |
+| 23 | 5 | Accept races with expiry | Exactly one wins | `tests/dispatch.test.ts`: when accept and expiry arrive together, exactly one wins; an accepted offer never expires |
+| 24 | 5 | Accept races with cancel | Consistent state, slot released | `tests/dispatch.test.ts`: when accept and cancel arrive together ...; cancelling withdraws the offer and frees the place, before and after it is accepted |
+| 25 | 5 | Same rider accepts twice | 200, one assignment | `tests/dispatch.test.ts`: accepting twice gives 200 twice and one assignment |
+| 26 | 5 | No rider nearby | Order waits and is tried again. One radius of 10 km, nearest first, so widening is not needed | `tests/dispatch.test.ts`: with no free rider near, the order waits |
+| 27 | 5 | Every rider ignored the offer | A new round starts | `tests/dispatch.test.ts`: when every rider ignored the order, a new round starts with the nearest |
+| 28 | 5 | Job lost, duplicated, or worker crashes midway | The worker adds missing orders to the queue every 30 seconds | `tests/dispatch.test.ts`: orders missing in the queue are found at the start and while the app runs; many workers on one order make one offer |
+| 29 | 5 | Redis restarts and loses everything | READY orders still dispatched | `tests/dispatch.test.ts`: orders missing in the queue are found at the start and while the app runs |
 | 30 | 6 | Client reconnects | Full snapshot first | |
 | 31 | 6 | Subscribe to a finished order | Final state, then close | |
 | 32 | 6 | Rider location is stale | ETA marked stale, never invented | |
@@ -76,3 +76,6 @@ A case is closed only when the last column names a passing test.
 | 70 | 4 | A limit for new orders changes | Old orders stay readable | `tests/orders.test.ts`: an old order stays readable when its place is outside the limits for new orders |
 | 71 | 4 | A silent rider comes back while another copy of the app deletes them | Never left with a position but no time, so they can still go offline | `tests/rider-locations.test.ts`: a rider who comes back while another app deletes them ... |
 | 72 | 4 | Hundreds of riders near one restaurant | All are found, so full riders cannot hide a free one | `tests/rider-locations.test.ts`: every rider in the radius is found, also in a crowd |
+| 73 | 5 | A place becomes free while an order waits | The oldest waiting orders are looked at at once, also when the very oldest has no rider near | `tests/dispatch.test.ts`: a delivered order frees a place for a waiting order at once, also when older orders have no rider near |
+| 74 | 5 | Orders wait while no rider is online | No Postgres queries, so the free database can sleep | `tests/dispatch.test.ts`: while no rider is online, a waiting order does not use Postgres |
+| 75 | 5 | One order hangs, or its database connection dies silently | The query fails after 10 seconds, other orders go on | `tests/dispatch.test.ts`: one order that hangs does not stop the others |
