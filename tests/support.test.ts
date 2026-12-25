@@ -75,6 +75,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function as({ token }: Actor) {
@@ -291,6 +292,28 @@ test('the AI reads the order through tools and gives the answer', async () => {
     'user_input', 'thought', 'function_call', 'function_call', 'function_result', 'function_result',
   ]);
   expect(second!.body.input[4]).toMatchObject({ name: 'get_order_status', call_id: 'call_get_order_status' });
+});
+
+test('an AI answer that only refuses the question still brings the facts', async () => {
+  playGemini('Hello! I can only answer where this order is and whether it is late.');
+  const response = await ask(await createOrder('PICKED_UP'), 'Why is it late?');
+  expect(response.json()).toMatchObject({
+    source: 'ai',
+    answer:
+      'I can only answer where this order is and whether it is late. ' +
+      'The rider has picked up the food and is on the way. It should arrive in about 12 minutes. The order is not late.',
+  });
+});
+
+test('the AI gets seven questions per minute, at most five from one user, and the rest get the fixed answer', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil(Date.now() / 60_000) * 60_000 });
+  const orderId = await createOrder();
+  const sources: string[] = [];
+  for (const user of [...Array(10).fill(customer), restaurant, restaurant, restaurant]) {
+    playGemini('The order is waiting for the payment.');
+    sources.push((await ask(orderId, 'Where is it?', user)).json().source);
+  }
+  expect(sources).toEqual([...Array(5).fill('ai'), ...Array(5).fill('fixed'), 'ai', 'ai', 'fixed']);
 });
 
 test('no ids, tokens or positions are sent to the AI', async () => {

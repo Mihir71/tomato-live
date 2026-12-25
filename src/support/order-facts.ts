@@ -23,6 +23,11 @@ const SLOW_STEPS: Record<DelayReason, string> = {
   RIDE_TO_CUSTOMER: 'the ride to the drop address took long',
 };
 
+// Everything at once, for when nobody picks the sentences that fit the question.
+export function joinAllFacts({ statusSentences, delaySentences }: OrderFacts): string {
+  return [...statusSentences, ...delaySentences].join(' ');
+}
+
 export async function readOrderFacts(
   pool: Pool,
   redis: Redis,
