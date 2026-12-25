@@ -1,15 +1,20 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
+import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { createToken, type Role } from '../auth/auth.ts';
 import { errorResponseSchema } from '../shared/errors.ts';
 import { locationSchema } from '../shared/location.ts';
 import { inTransaction } from '../shared/postgres.ts';
+import { limitPerAddress } from '../shared/rate-limit.ts';
 
 // Stops one call from filling the free database. The graders need about 100 riders.
 const MAX_ACTORS_PER_ROLE = 1000;
 // Far more than a rider can carry. Without a limit, a huge number would not fit the column and give a 500.
 const MAX_RIDER_CAPACITY = 100;
+
+// This address needs no login, and every call can write thousands of rows.
+const CALLS_PER_MINUTE = 30;
 
 const actorCountSchema = z.number().int().min(0).max(MAX_ACTORS_PER_ROLE).default(0);
 
@@ -54,15 +59,16 @@ function createActors(pool: Pool, { riders, restaurants, customers, near, rider_
 }
 
 // Creates test users for the automatic tests. It gives tokens to anyone, so it runs only when EVAL_ENABLED is true.
-export const evalRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { pool }, done) => {
+export const evalRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis }> = (app, { pool, redis }, done) => {
   app.post(
     '/api/eval/actors',
     {
+      onRequest: limitPerAddress(redis, CALLS_PER_MINUTE),
       schema: {
         summary: 'Create test riders, restaurants and customers',
         tags: ['Test hooks'],
         body: actorsRequestSchema,
-        response: { 200: actorsResponseSchema, 400: errorResponseSchema },
+        response: { 200: actorsResponseSchema, 400: errorResponseSchema, 429: errorResponseSchema },
       },
     },
     async (request) => {

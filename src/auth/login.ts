@@ -1,9 +1,14 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
+import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { createToken, type User } from './auth.ts';
 import { AppError, errorResponseSchema } from '../shared/errors.ts';
+import { limitPerAddress } from '../shared/rate-limit.ts';
 import { passwordMatches } from './passwords.ts';
+
+// Checking a password is slow on purpose, so many logins at once would keep the server busy.
+const LOGINS_PER_MINUTE = 10;
 
 const loginRequestSchema = z.object({
   // Emails are saved in small letters, so capital letters make no difference.
@@ -16,15 +21,16 @@ const loginResponseSchema = z.object({
   user: z.object({ id: z.string(), role: z.enum(['customer', 'restaurant', 'rider', 'admin']) }),
 });
 
-export const loginRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { pool }, done) => {
+export const loginRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis }> = (app, { pool, redis }, done) => {
   app.post(
     '/api/auth/login',
     {
+      onRequest: limitPerAddress(redis, LOGINS_PER_MINUTE),
       schema: {
         summary: 'Get a token with an email and password',
         tags: ['Login'],
         body: loginRequestSchema,
-        response: { 200: loginResponseSchema, 400: errorResponseSchema, 401: errorResponseSchema },
+        response: { 200: loginResponseSchema, 400: errorResponseSchema, 401: errorResponseSchema, 429: errorResponseSchema },
       },
     },
     async (request) => {

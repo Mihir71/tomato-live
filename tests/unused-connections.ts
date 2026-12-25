@@ -2,8 +2,9 @@ import { Redis } from 'ioredis';
 import type { Dispatcher } from '../src/dispatch/dispatcher.ts';
 import type { Tracker } from '../src/tracking/tracker.ts';
 
-// For tests of routes that do not use Redis. It never connects, so there is nothing to close.
+// For tests that do not need Redis. It is closed, so every command fails at once and nothing is limited.
 export const unusedRedis = new Redis({ lazyConnect: true });
+unusedRedis.disconnect();
 
 // For tests that do not need riders to be found.
 export const unusedDispatcher: Dispatcher = {

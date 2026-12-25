@@ -1,9 +1,11 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
+import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
 import type { Dispatcher } from '../dispatch/dispatcher.ts';
 import { errorResponseSchema } from '../shared/errors.ts';
+import { limitPerUser } from '../shared/rate-limit.ts';
 import type { Tracker } from '../tracking/tracker.ts';
 import {
   changeStatus,
@@ -15,15 +17,18 @@ import {
   readOwnOrder,
 } from './orders.ts';
 
-export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dispatcher; tracker: Tracker }> = (
+// High, because the contest's simulator may place its 150 orders per minute as one customer.
+const NEW_ORDERS_PER_MINUTE = 300;
+
+export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; dispatcher: Dispatcher; tracker: Tracker }> = (
   app,
-  { pool, dispatcher, tracker },
+  { pool, redis, dispatcher, tracker },
   done,
 ) => {
   app.post(
     '/api/orders',
     {
-      onRequest: requireRole('customer'),
+      onRequest: [requireRole('customer'), limitPerUser(redis, NEW_ORDERS_PER_MINUTE)],
       schema: {
         summary: 'Place an order',
         description:
@@ -40,6 +45,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dis
           403: errorResponseSchema,
           404: errorResponseSchema,
           422: errorResponseSchema,
+          429: errorResponseSchema,
         },
       },
     },

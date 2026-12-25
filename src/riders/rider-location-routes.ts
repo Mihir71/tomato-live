@@ -4,13 +4,17 @@ import { z } from 'zod';
 import { assertOwnId, NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
 import { AppError, errorResponseSchema } from '../shared/errors.ts';
 import { locationSchema } from '../shared/location.ts';
+import { limitPerUser } from '../shared/rate-limit.ts';
 import { saveRiderLocation } from './rider-locations.ts';
+
+// A rider normally sends 12.
+const POSITIONS_PER_MINUTE = 120;
 
 export const riderLocationRoutes: FastifyPluginCallbackZod<{ redis: Redis }> = (app, { redis }, done) => {
   app.post(
     '/api/riders/:id/location',
     {
-      onRequest: requireRole('rider'),
+      onRequest: [requireRole('rider'), limitPerUser(redis, POSITIONS_PER_MINUTE)],
       schema: {
         summary: 'Send the current position of a rider',
         description: 'Riders send this every 5 seconds, and only for themselves. Only the latest position is kept.',
@@ -23,6 +27,7 @@ export const riderLocationRoutes: FastifyPluginCallbackZod<{ redis: Redis }> = (
           400: errorResponseSchema,
           401: errorResponseSchema,
           403: errorResponseSchema,
+          429: errorResponseSchema,
           503: errorResponseSchema,
         },
       },

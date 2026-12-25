@@ -62,12 +62,12 @@ export function registerRoutes(
   dispatcher: Dispatcher,
   tracker: Tracker,
 ): void {
-  app.register(loginRoutes, { pool });
-  app.register(orderRoutes, { pool, dispatcher, tracker });
+  app.register(loginRoutes, { pool, redis });
+  app.register(orderRoutes, { pool, redis, dispatcher, tracker });
   app.register(trackRoutes, { pool, tracker });
   app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
   app.register(riderLocationRoutes, { redis });
   app.register(offerRoutes, { pool, tracker });
   app.register(supportRoutes, { pool, redis, geminiApiKey: config.GEMINI_API_KEY });
-  if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
+  if (config.EVAL_ENABLED) app.register(evalRoutes, { pool, redis });
 }
