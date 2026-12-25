@@ -2,9 +2,11 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { Role, User } from '../auth/auth.ts';
+import { closeOffer } from '../dispatch/offers.ts';
 import { AppError } from '../shared/errors.ts';
 import { locationSchema } from '../shared/location.ts';
 import { inTransaction } from '../shared/postgres.ts';
+import { lockOrder } from './lock-order.ts';
 
 // With these limits the largest total is 1,000,000,000 paise, which fits the integer column.
 const MAX_ITEMS = 50;
@@ -151,8 +153,7 @@ async function findRepeatedOrder(
 // Moves an order one step forward, or cancels it, and writes the step in its history.
 export async function changeStatus(pool: Pool, orderId: string, newStatus: NextStatus, user: User): Promise<Order> {
   return inTransaction(pool, async (client) => {
-    // Locks the order: a second change waits here, then reads the status the first one saved.
-    await client.query('SELECT FROM orders WHERE id = $1 FOR UPDATE', [orderId]);
+    await lockOrder(client, orderId);
     const order = await readOrder(client, orderId);
 
     const allowedFrom = STATUS_STEPS[newStatus][user.role];
@@ -172,6 +173,9 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
       newStatus,
       user.id,
     ]);
+    // The rider has a free place again.
+    if (newStatus === 'DELIVERED') await closeOffer(client, orderId, 'COMPLETED');
+    if (newStatus === 'CANCELLED') await closeOffer(client, orderId, 'WITHDRAWN');
     return readOrder(client, orderId);
   });
 }

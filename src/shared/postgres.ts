@@ -4,14 +4,22 @@ import pg from 'pg';
 
 // Long enough for a sleeping Neon database to wake, short enough that a request never hangs.
 const CONNECT_TIMEOUT_MS = 10_000;
+// Requests share 10 connections. On a slow server at a busy moment, waiting longer for one is better than failing.
+const POOL_WAIT_LIMIT_MS = 20_000;
+// A connection can die without a word. Without a limit, a query on it would wait forever, and dispatch with it.
+const QUERY_LIMIT_MS = 10_000;
 
 const MIGRATIONS_FOLDER = new URL('../../migrations/', import.meta.url);
 
 // Any fixed number works, as long as nothing else in this database locks on the same one.
 const MIGRATION_LOCK_ID = 7001;
 
-export function createPool(databaseUrl: string, log: FastifyBaseLogger): pg.Pool {
-  const pool = new pg.Pool({ connectionString: databaseUrl, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+export function createPool(databaseUrl: string, log: FastifyBaseLogger, queryLimitMs = QUERY_LIMIT_MS): pg.Pool {
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    connectionTimeoutMillis: POOL_WAIT_LIMIT_MS,
+    query_timeout: queryLimitMs,
+  });
   // Neon closes idle connections when it sleeps. Without this listener, Node would crash the app.
   // The pool replaces the lost connection by itself.
   // Log only the reason: the error object also carries the database address and connection keys.

@@ -1,0 +1,440 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
+import { buildApp, registerRoutes } from '../src/app.ts';
+import { startDispatcher, type Dispatcher } from '../src/dispatch/dispatcher.ts';
+import { dispatchOrder } from '../src/dispatch/dispatch-order.ts';
+import { expireOffer } from '../src/dispatch/offers.ts';
+import { saveRiderLocation } from '../src/riders/rider-locations.ts';
+import { createPool, migrate } from '../src/shared/postgres.ts';
+import { connectRedis } from '../src/shared/redis.ts';
+import { createTestDatabase, type TestDatabase } from './test-database.ts';
+import { unusedDispatcher } from './unused-connections.ts';
+
+// Its own Redis database, so test files running at the same time do not see each other's riders and jobs.
+const REDIS_URL = 'redis://localhost:6379/2';
+const RESTAURANT = { lat: 12.97, lng: 77.59 };
+
+type Actor = { id: string; token: string };
+type Offer = { offer_id: string; order_id: string };
+
+let database: TestDatabase;
+let pool: pg.Pool;
+let redis: Redis;
+let app: FastifyInstance;
+let dispatcher: Dispatcher;
+let customer: Actor;
+let restaurant: Actor;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  await migrate(database.url);
+  app = buildApp({ JWT_SECRET: 'a-secret-used-only-in-the-tests-123' }, { logger: false });
+  pool = createPool(database.url, app.log);
+  redis = await connectRedis(REDIS_URL, app.log);
+  // Most tests do each step themselves. The tests of the queue put a real dispatcher here.
+  const chosenDispatcher: Dispatcher = {
+    queueOrder: (orderId) => dispatcher.queueOrder(orderId),
+    wakeWaitingOrders: () => dispatcher.wakeWaitingOrders(),
+    close: () => dispatcher.close(),
+  };
+  registerRoutes(
+    app,
+    { EVAL_ENABLED: true, PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-for-the-tests' },
+    pool,
+    redis,
+    chosenDispatcher,
+  );
+});
+
+afterAll(async () => {
+  await app.close();
+  await pool.end();
+  redis.disconnect();
+  await database.drop();
+});
+
+beforeEach(async () => {
+  dispatcher = unusedDispatcher;
+  await redis.flushdb();
+  await pool.query('TRUNCATE users CASCADE');
+  const actors = await createActors({ restaurants: 1, customers: 1 });
+  [customer] = actors.customers as [Actor];
+  [restaurant] = actors.restaurants as [Actor];
+});
+
+async function createActors(counts: object): Promise<Record<'riders' | 'restaurants' | 'customers', Actor[]>> {
+  const payload = { near: RESTAURANT, rider_capacity: 2, ...counts };
+  return (await app.inject({ method: 'POST', url: '/api/eval/actors', payload })).json();
+}
+
+// Riders stand north of the restaurant, one after the other, 100 metres apart.
+async function createRiders(count: number, capacity = 2): Promise<Actor[]> {
+  const { riders } = await createActors({ riders: count, rider_capacity: capacity });
+  await Promise.all(
+    riders.map(({ id }, index) => saveRiderLocation(redis, id, { ...RESTAURANT, lat: RESTAURANT.lat + index * 0.0009 })),
+  );
+  return riders;
+}
+
+const as = (user: Actor) => ({ authorization: `Bearer ${user.token}` });
+
+// An order that is paid and accepted. The restaurant has not finished cooking.
+async function createAcceptedOrder(): Promise<string> {
+  const placed = await app.inject({
+    method: 'POST',
+    url: '/api/orders',
+    headers: { ...as(customer), 'idempotency-key': randomUUID() },
+    payload: { restaurant_id: restaurant.id, items: [{ name: 'Dosa', price: 80, quantity: 1 }], drop: RESTAURANT },
+  });
+  const orderId: string = placed.json().id;
+  await pool.query('INSERT INTO payments (event_id, order_id, amount_paise) VALUES ($1::uuid::text, $1, 8000)', [orderId]);
+  await setStatus(orderId, 'ACCEPTED', restaurant);
+  return orderId;
+}
+
+function setStatus(orderId: string, status: string, user: Actor) {
+  return app.inject({ method: 'POST', url: `/api/orders/${orderId}/status`, headers: as(user), payload: { status } });
+}
+
+async function createReadyOrder(): Promise<string> {
+  const orderId = await createAcceptedOrder();
+  expect((await setStatus(orderId, 'READY', restaurant)).statusCode).toBe(200);
+  return orderId;
+}
+
+async function listOffers(rider: Actor): Promise<Offer[]> {
+  return (await app.inject({ url: `/api/riders/${rider.id}/offers`, headers: as(rider) })).json().offers;
+}
+
+function accept(rider: Actor, offerId: string) {
+  return app.inject({ method: 'POST', url: `/api/riders/${rider.id}/offers/${offerId}/accept`, headers: as(rider) });
+}
+
+const letOfferExpire = (orderId: string) =>
+  pool.query("UPDATE offers SET expires_at = now() - interval '1 second' WHERE order_id = $1", [orderId]);
+
+async function loadOf(rider: Actor): Promise<number> {
+  return (await pool.query('SELECT load FROM riders WHERE id = $1', [rider.id])).rows[0].load;
+}
+
+async function cancelAsAdmin(orderId: string) {
+  const { rows } = await pool.query("INSERT INTO users (role) VALUES ('admin') RETURNING id");
+  return setStatus(orderId, 'CANCELLED', { id: rows[0].id, token: app.jwt.sign({ sub: rows[0].id, role: 'admin' }) });
+}
+
+// Must hold at every moment, whatever happened before.
+async function expectNoViolations(): Promise<void> {
+  const { rows: wrongLoads } = await pool.query(
+    `SELECT id FROM riders WHERE load > capacity
+     OR load <> (SELECT count(*) FROM offers WHERE rider_id = riders.id AND status IN ('PENDING', 'ACCEPTED'))`,
+  );
+  const { rows: wrongRiders } = await pool.query(
+    `SELECT orders.id FROM orders JOIN offers ON offers.order_id = orders.id AND offers.status IN ('ACCEPTED', 'COMPLETED')
+     GROUP BY orders.id HAVING count(*) > 1 OR bool_or(orders.rider_id IS DISTINCT FROM offers.rider_id)`,
+  );
+  expect({ wrongLoads, wrongRiders }).toEqual({ wrongLoads: [], wrongRiders: [] });
+}
+
+test('a ready order is offered to the nearest rider, who accepts and delivers it', async () => {
+  const [nearest, second] = (await createRiders(2)) as [Actor, Actor];
+  const orderId = await createReadyOrder();
+  const msLeft = await dispatchOrder(pool, redis, orderId);
+  expect(msLeft).toBeGreaterThan(29_000);
+  expect(msLeft).toBeLessThanOrEqual(30_000);
+  expect(await listOffers(second)).toEqual([]);
+  const offers = await listOffers(nearest);
+  expect(offers).toEqual([{ offer_id: expect.any(String), order_id: orderId }]);
+  expect(await loadOf(nearest)).toBe(1);
+
+  const accepted = await accept(nearest, offers[0]!.offer_id);
+  expect(accepted.statusCode).toBe(200);
+  expect(accepted.json()).toEqual(offers[0]);
+  expect(await listOffers(nearest)).toEqual([]);
+  expect(await dispatchOrder(pool, redis, orderId)).toBeNull();
+
+  const pickedUp = await setStatus(orderId, 'PICKED_UP', nearest);
+  expect(pickedUp.json()).toMatchObject({ status: 'PICKED_UP', rider_id: nearest.id });
+  await expectNoViolations();
+  expect((await setStatus(orderId, 'DELIVERED', nearest)).statusCode).toBe(200);
+  expect(await loadOf(nearest)).toBe(0);
+  await expectNoViolations();
+});
+
+test('accepting twice gives 200 twice and one assignment', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  await dispatchOrder(pool, redis, await createReadyOrder());
+  const [offer] = (await listOffers(rider)) as [Offer];
+  const responses = await Promise.all(Array.from({ length: 50 }, () => accept(rider, offer.offer_id)));
+  expect(new Set(responses.map((response) => response.statusCode))).toEqual(new Set([200]));
+  expect(await loadOf(rider)).toBe(1);
+  await setStatus(offer.order_id, 'PICKED_UP', rider);
+  await setStatus(offer.order_id, 'DELIVERED', rider);
+  expect((await accept(rider, offer.offer_id)).statusCode).toBe(200);
+  expect(await loadOf(rider)).toBe(0);
+});
+
+test('a late accept gets 409, and the order goes to the next rider', async () => {
+  const [nearest, second] = (await createRiders(2)) as [Actor, Actor];
+  const orderId = await createReadyOrder();
+  await dispatchOrder(pool, redis, orderId);
+  const [offer] = (await listOffers(nearest)) as [Offer];
+  await letOfferExpire(orderId);
+
+  expect(await listOffers(nearest)).toEqual([]);
+  const beforeCleanUp = await accept(nearest, offer.offer_id);
+  await dispatchOrder(pool, redis, orderId);
+  const afterCleanUp = await accept(nearest, offer.offer_id);
+  for (const response of [beforeCleanUp, afterCleanUp]) {
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error.code).toBe('OFFER_EXPIRED');
+  }
+  expect(await listOffers(second)).toHaveLength(1);
+  expect([await loadOf(nearest), await loadOf(second)]).toEqual([0, 1]);
+});
+
+test('when every rider ignored the order, a new round starts with the nearest', async () => {
+  const riders = await createRiders(3);
+  const orderId = await createReadyOrder();
+  const askedRiders: number[] = [];
+  for (let offerNumber = 0; offerNumber < 5; offerNumber++) {
+    await dispatchOrder(pool, redis, orderId);
+    const offersOfRiders = await Promise.all(riders.map(listOffers));
+    askedRiders.push(offersOfRiders.findIndex((offers) => offers.length === 1));
+    await letOfferExpire(orderId);
+  }
+  expect(askedRiders).toEqual([0, 1, 2, 0, 1]);
+  await expectNoViolations();
+});
+
+test('with no free rider near, the order waits', async () => {
+  const orderId = await createReadyOrder();
+  expect(await dispatchOrder(pool, redis, orderId)).toBe(10_000);
+  const { riders } = await createActors({ riders: 1 });
+  await saveRiderLocation(redis, riders[0]!.id, { ...RESTAURANT, lat: RESTAURANT.lat + 0.1 }); // 11 km away
+  expect(await dispatchOrder(pool, redis, orderId)).toBe(10_000);
+  await saveRiderLocation(redis, riders[0]!.id, { ...RESTAURANT, lat: RESTAURANT.lat + 0.08 }); // 9 km away
+  await dispatchOrder(pool, redis, orderId);
+  expect(await listOffers(riders[0]!)).toHaveLength(1);
+});
+
+test('riders can see and accept only their own offers', async () => {
+  const [rider, otherRider] = (await createRiders(2)) as [Actor, Actor];
+  await dispatchOrder(pool, redis, await createReadyOrder());
+  const [offer] = (await listOffers(rider)) as [Offer];
+  expect((await accept(otherRider, offer.offer_id)).statusCode).toBe(403);
+  const inTheNameOfRider = await app.inject({
+    method: 'POST',
+    url: `/api/riders/${rider.id}/offers/${offer.offer_id}/accept`,
+    headers: as(otherRider),
+  });
+  expect(inTheNameOfRider.statusCode).toBe(403);
+  const foreignList = await app.inject({ url: `/api/riders/${rider.id}/offers`, headers: as(otherRider) });
+  expect(foreignList.statusCode).toBe(403);
+  expect((await app.inject({ url: `/api/riders/${rider.id}/offers`, headers: as(customer) })).statusCode).toBe(403);
+  expect((await app.inject({ url: `/api/riders/${rider.id}/offers` })).statusCode).toBe(401);
+  expect((await accept(rider, randomUUID())).statusCode).toBe(404);
+  expect((await accept(rider, 'not-an-id')).statusCode).toBe(400);
+});
+
+test('cancelling withdraws the offer and frees the place, before and after it is accepted', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  for (const acceptFirst of [false, true]) {
+    const orderId = await createReadyOrder();
+    await dispatchOrder(pool, redis, orderId);
+    const [offer] = (await listOffers(rider)) as [Offer];
+    if (acceptFirst) await accept(rider, offer.offer_id);
+    expect((await cancelAsAdmin(orderId)).statusCode).toBe(200);
+    expect(await listOffers(rider)).toEqual([]);
+    const response = await accept(rider, offer.offer_id);
+    expect([response.statusCode, response.json().error.code]).toEqual([409, 'OFFER_WITHDRAWN']);
+    expect(await loadOf(rider)).toBe(0);
+    expect(await dispatchOrder(pool, redis, orderId)).toBeNull();
+  }
+});
+
+test('many workers on one order make one offer', async () => {
+  const riders = await createRiders(20);
+  const orderId = await createReadyOrder();
+  await Promise.all(Array.from({ length: 50 }, () => dispatchOrder(pool, redis, orderId)));
+  const offers = (await Promise.all(riders.map(listOffers))).flat();
+  expect(offers).toHaveLength(1);
+  await expectNoViolations();
+});
+
+test('many orders at once never fill a rider above capacity', async () => {
+  const riders = await createRiders(3);
+  const orderIds = await Promise.all(Array.from({ length: 20 }, createReadyOrder));
+  await Promise.all(orderIds.map((orderId) => dispatchOrder(pool, redis, orderId)));
+  expect(await Promise.all(riders.map(loadOf))).toEqual([2, 2, 2]);
+  await expectNoViolations();
+});
+
+test('an accepted offer never expires', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  const orderId = await createReadyOrder();
+  await dispatchOrder(pool, redis, orderId);
+  const [offer] = (await listOffers(rider)) as [Offer];
+  await accept(rider, offer.offer_id);
+  await letOfferExpire(orderId);
+  await expireOffer(pool, orderId, offer.offer_id);
+  expect(await loadOf(rider)).toBe(1);
+  expect((await setStatus(orderId, 'PICKED_UP', rider)).statusCode).toBe(200);
+  await expectNoViolations();
+});
+
+test('when accept and expiry arrive together, exactly one wins', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  const results = new Set<number>();
+  for (let round = 0; round < 15; round++) {
+    const orderId = await createReadyOrder();
+    await dispatchOrder(pool, redis, orderId);
+    const [offer] = (await listOffers(rider)) as [Offer];
+    await pool.query("UPDATE offers SET expires_at = clock_timestamp() + interval '4 ms' WHERE id = $1", [offer.offer_id]);
+    const [response] = await Promise.all([
+      accept(rider, offer.offer_id),
+      ...Array.from({ length: 5 }, () => expireOffer(pool, orderId, offer.offer_id)),
+    ]);
+    await expireOffer(pool, orderId, offer.offer_id);
+    results.add(response.statusCode);
+    expect(await loadOf(rider)).toBe(response.statusCode === 200 ? 1 : 0);
+    await expectNoViolations();
+    await cancelAsAdmin(orderId);
+  }
+  expect([200, 409]).toEqual(expect.arrayContaining([...results]));
+});
+
+test('when accept and cancel arrive together, the order ends cancelled and the place is free', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  for (let round = 0; round < 10; round++) {
+    const orderId = await createReadyOrder();
+    await dispatchOrder(pool, redis, orderId);
+    const [offer] = (await listOffers(rider)) as [Offer];
+    const [accepted, cancelled] = await Promise.all([accept(rider, offer.offer_id), cancelAsAdmin(orderId)]);
+    expect([200, 409]).toContain(accepted.statusCode);
+    expect(cancelled.statusCode).toBe(200);
+    expect(await loadOf(rider)).toBe(0);
+    await expectNoViolations();
+  }
+});
+
+test('the database itself refuses a second open offer for one order', async () => {
+  const [rider, otherRider] = (await createRiders(2)) as [Actor, Actor];
+  const orderId = await createReadyOrder();
+  await dispatchOrder(pool, redis, orderId);
+  await accept(rider, (await listOffers(rider))[0]!.offer_id);
+  await expect(
+    pool.query('INSERT INTO offers (order_id, rider_id, expires_at) VALUES ($1, $2, now())', [orderId, otherRider.id]),
+  ).rejects.toThrow(/offers_one_open_per_order/);
+});
+
+// From here on, the real queue and its worker do the work.
+async function withDispatcher(work: () => Promise<void>, refillEveryMs?: number, dispatcherPool = pool): Promise<void> {
+  dispatcher = startDispatcher(dispatcherPool, redis, app.log, refillEveryMs);
+  try {
+    await work();
+  } finally {
+    await dispatcher.close();
+  }
+}
+
+test('the queue offers an order as soon as it is ready', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  await withDispatcher(async () => {
+    const orderId = await createReadyOrder();
+    await expect.poll(() => listOffers(rider)).toEqual([{ offer_id: expect.any(String), order_id: orderId }]);
+  });
+});
+
+test('the queue moves on to the next rider when the time is over', async () => {
+  const [, second] = (await createRiders(2)) as [Actor, Actor];
+  const orderId = await createReadyOrder();
+  await dispatchOrder(pool, redis, orderId);
+  await pool.query("UPDATE offers SET expires_at = now() + interval '1 second' WHERE order_id = $1", [orderId]);
+  await withDispatcher(async () => {
+    await expect.poll(() => listOffers(second), { timeout: 3_000 }).toHaveLength(1);
+  });
+});
+
+test('a delivered order frees a place for a waiting order at once, also when older orders have no rider near', async () => {
+  const [rider] = (await createRiders(1, 1)) as [Actor];
+  const farAway = (await createActors({ restaurants: 1, near: { lat: 28.6, lng: 77.2 } })).restaurants[0]!;
+  await withDispatcher(async () => {
+    const first = await createReadyOrder();
+    await expect.poll(() => listOffers(rider)).toHaveLength(1);
+    await accept(rider, (await listOffers(rider))[0]!.offer_id);
+    const unreachable = await createReadyOrder();
+    await pool.query('UPDATE orders SET restaurant_id = $2 WHERE id = $1', [unreachable, farAway.id]);
+    const waiting = await createReadyOrder();
+    // Both looked for a rider, found none, and will look again in 10 seconds.
+    const nextLook = async (orderId: string) => Number(await redis.zscore('dispatch:queue', orderId));
+    for (const orderId of [unreachable, waiting]) {
+      await expect.poll(() => nextLook(orderId)).toBeGreaterThan(Date.now() + 5_000);
+    }
+    await setStatus(first, 'PICKED_UP', rider);
+    await setStatus(first, 'DELIVERED', rider);
+    await expect.poll(() => listOffers(rider), { timeout: 3_000 }).toHaveLength(1);
+  });
+});
+
+test('while no rider is online, a waiting order does not use Postgres', async () => {
+  await withDispatcher(async () => {
+    await createReadyOrder();
+    let queryCount = 0;
+    const countQuery = () => queryCount++;
+    pool.on('acquire', countQuery);
+    await new Promise((resolve) => setTimeout(resolve, 1_500)); // the worker checks its queue about three times
+    pool.off('acquire', countQuery);
+    expect(queryCount).toBe(0);
+
+    const [rider] = (await createRiders(1)) as [Actor];
+    await expect.poll(() => listOffers(rider), { timeout: 3_000 }).toHaveLength(1);
+  }, 100);
+});
+
+test('orders missing in the queue are found at the start and while the app runs', async () => {
+  const riders = await createRiders(3, 1);
+  const allOffers = async () => (await Promise.all(riders.map(listOffers))).flat();
+  await createReadyOrder(); // before the start
+  await withDispatcher(async () => {
+    await expect.poll(allOffers).toHaveLength(1);
+
+    dispatcher = { ...dispatcher, queueOrder: async () => {} }; // the app never got to queue this one
+    await createReadyOrder();
+    await expect.poll(allOffers, { timeout: 3_000 }).toHaveLength(2);
+
+    await pool.query("UPDATE offers SET expires_at = now() + interval '1 second'");
+    await redis.del('dispatch:queue'); // Redis lost the queue, but the connection stayed open
+    await expect.poll(async () => (await pool.query("SELECT FROM offers WHERE status = 'EXPIRED'")).rowCount, { timeout: 4_000 }).toBe(2);
+    await expect.poll(allOffers).toHaveLength(2);
+  }, 300);
+});
+
+test('one order that hangs does not stop the others', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  const hanging = await createReadyOrder(); // no worker is running yet
+  const other = await createAcceptedOrder();
+  const impatientPool = createPool(database.url, app.log, 500);
+  const blocker = await pool.connect();
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT FROM orders WHERE id = $1 FOR UPDATE', [hanging]);
+    await withDispatcher(
+      async () => {
+        // The worker has taken the hanging order when its next look is in the future.
+        const nextLook = async () => Number(await redis.zscore('dispatch:queue', hanging));
+        await expect.poll(nextLook).toBeGreaterThan(Date.now());
+        await setStatus(other, 'READY', restaurant);
+        const offeredOrders = async () => (await listOffers(rider)).map((offer) => offer.order_id);
+        await expect.poll(offeredOrders, { timeout: 3_000 }).toEqual([other]);
+      },
+      undefined,
+      impatientPool,
+    );
+  } finally {
+    blocker.release(true); // closes the connection, which also ends the lock
+    await impatientPool.end();
+  }
+});

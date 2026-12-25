@@ -2,6 +2,7 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
+import type { Dispatcher } from '../dispatch/dispatcher.ts';
 import { AppError, errorResponseSchema } from '../shared/errors.ts';
 import {
   changeStatus,
@@ -13,7 +14,11 @@ import {
   readOrder,
 } from './orders.ts';
 
-export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { pool }, done) => {
+export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; dispatcher: Dispatcher }> = (
+  app,
+  { pool, dispatcher },
+  done,
+) => {
   app.post(
     '/api/orders',
     {
@@ -92,7 +97,12 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool }> = (app, { poo
         },
       },
     },
-    (request) => changeStatus(pool, request.params.id, request.body.status, request.user),
+    async (request) => {
+      const order = await changeStatus(pool, request.params.id, request.body.status, request.user);
+      if (order.status === 'READY') await dispatcher.queueOrder(order.id);
+      if (order.status === 'DELIVERED' || order.status === 'CANCELLED') await dispatcher.wakeWaitingOrders();
+      return order;
+    },
   );
   done();
 };

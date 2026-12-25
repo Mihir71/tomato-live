@@ -1,6 +1,7 @@
 import { buildApp, registerRoutes } from './app.ts';
 import { loadConfig } from './config.ts';
 import { saveDemoAccounts } from './auth/demo-accounts.ts';
+import { startDispatcher } from './dispatch/dispatcher.ts';
 import { createPool, migrate } from './shared/postgres.ts';
 import { connectRedis } from './shared/redis.ts';
 import { shutDown } from './shutdown.ts';
@@ -21,6 +22,8 @@ await migrate(config.DATABASE_URL);
 const pool = createPool(config.DATABASE_URL, app.log);
 if (config.DEMO_PASSWORD) await saveDemoAccounts(pool, config.DEMO_PASSWORD);
 const redis = await connectRedis(config.REDIS_URL, app.log);
-registerRoutes(app, config, pool, redis);
+const dispatcher = startDispatcher(pool, redis, app.log);
+app.addHook('onClose', () => dispatcher.close());
+registerRoutes(app, config, pool, redis, dispatcher);
 
 await app.listen({ host: HOST, port: config.PORT });

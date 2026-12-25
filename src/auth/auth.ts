@@ -47,3 +47,8 @@ export function requireRole(...allowedRoles: Role[]) {
     }
   };
 }
+
+// For addresses that begin with /api/riders/:id. Riders may act only for themselves.
+export function assertOwnId(user: User, id: string): void {
+  if (user.id !== id) throw new AppError(403, 'FORBIDDEN', 'You may only do this for yourself');
+}

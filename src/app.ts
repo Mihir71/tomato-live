@@ -6,6 +6,8 @@ import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { registerAuth } from './auth/auth.ts';
 import type { Config } from './config.ts';
+import type { Dispatcher } from './dispatch/dispatcher.ts';
+import { offerRoutes } from './dispatch/offer-routes.ts';
 import { registerErrorHandling } from './shared/errors.ts';
 import { evalRoutes } from './eval/eval.ts';
 import { healthRoutes } from './health.ts';
@@ -54,10 +56,12 @@ export function registerRoutes(
   config: Pick<Config, 'EVAL_ENABLED' | 'PAYMENT_WEBHOOK_SECRET'>,
   pool: Pool,
   redis: Redis,
+  dispatcher: Dispatcher,
 ): void {
   app.register(loginRoutes, { pool });
-  app.register(orderRoutes, { pool });
+  app.register(orderRoutes, { pool, dispatcher });
   app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
   app.register(riderLocationRoutes, { redis });
+  app.register(offerRoutes, { pool });
   if (config.EVAL_ENABLED) app.register(evalRoutes, { pool });
 }

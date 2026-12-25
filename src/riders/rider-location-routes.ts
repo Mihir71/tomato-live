@@ -1,7 +1,7 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
+import { assertOwnId, NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
 import { AppError, errorResponseSchema } from '../shared/errors.ts';
 import { locationSchema } from '../shared/location.ts';
 import { saveRiderLocation } from './rider-locations.ts';
@@ -28,9 +28,7 @@ export const riderLocationRoutes: FastifyPluginCallbackZod<{ redis: Redis }> = (
       },
     },
     async (request) => {
-      if (request.params.id !== request.user.id) {
-        throw new AppError(403, 'FORBIDDEN', 'You may only send your own position');
-      }
+      assertOwnId(request.user, request.params.id);
       try {
         await saveRiderLocation(redis, request.user.id, request.body);
       } catch (error) {

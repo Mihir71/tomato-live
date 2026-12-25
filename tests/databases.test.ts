@@ -52,6 +52,7 @@ test('migrations are safe to repeat and to start twice at once', async () => {
     '004_login.sql',
     '005_orders.sql',
     '006_payments.sql',
+    '007_offers.sql',
   ]);
 });
 
