@@ -322,6 +322,15 @@ Lua saves 0.6 ms but adds a second language to explain. The distance is a straig
 
 **Simulator,** 100 riders and 300 orders in 2 minutes, app limited to 0.1 CPU and 512 MB on the laptop, four runs, two at a time: 300 of 300 delivered in all, no order with two riders, no rider above capacity, no failed requests. Half of the orders were seen by a rider within 1.5 to 2.7 seconds, 95% within 4 to 8.3 seconds. Earlier runs on a busier laptop took 15 to 25 seconds, so only a live run shows the real speed.
 
+**Live check (25 Dec),** from the laptop against the free server:
+
+| Run | Delivered | Half seen by a rider within | 95% within | Failed requests |
+|---|---|---|---|---|
+| 100 riders, 300 orders in 2 minutes | all | 1.2 s | 2.1 s | 3 |
+| 100 riders, 150 orders in 1 minute | 150 of 150 | 1.5 s | 2.1 s | 2 |
+
+No order had two riders and no rider was above capacity. The first run counted 301 delivered orders, probably because one order was still waiting from before, so the simulator now counts such orders separately. It also names failed requests now: in the second run both were connections the laptop could not open within 10 seconds. The first run did not show the reason.
+
 **Known limit:** if ten or more riders become free at the same instant, some waiting orders get their offer up to 10 seconds later. No order is lost.
 
 **Learned:** when a test tool reports a problem, check the tool too.

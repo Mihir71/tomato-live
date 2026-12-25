@@ -35,13 +35,14 @@ function readNumber(name: string, standard: number): number {
 type Actor = { id: string; token: string };
 type Offer = { offer_id: string; order_id: string };
 
-let errorCount = 0;
+const failedRequests: string[] = [];
 let ordersStillArriving = true;
 const readyAt = new Map<string, number>();
 const offeredAt = new Map<string, number>();
 const acceptedBy = new Map<string, Set<string>>();
 const deliveredOrders = new Set<string>();
 let failedDeliveries = 0;
+const olderOrders = new Set<string>();
 const problems: string[] = [];
 
 async function call(method: string, path: string, token?: string, body?: object, headers: Record<string, string> = {}) {
@@ -57,10 +58,11 @@ async function call(method: string, path: string, token?: string, body?: object,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     const json = await response.json();
-    if (response.status >= 500) errorCount++;
+    if (response.status >= 500) failedRequests.push(`${method} ${path}: ${response.status} ${JSON.stringify(json)}`);
     return { status: response.status, json };
-  } catch {
-    errorCount++;
+  } catch (error) {
+    const { message, cause } = error as Error;
+    failedRequests.push(`${method} ${path}: ${message} ${cause instanceof Error ? cause.message : ''}`);
     return { status: 0, json: {} };
   }
 }
@@ -118,6 +120,11 @@ async function ride(rider: Actor): Promise<void> {
     await sleep(DELIVERY_SECONDS * 1000);
     carrying--; // before the request, because the app may give the place away before we read the answer
     const delivered = await call('POST', `/api/orders/${offer.order_id}/status`, rider.token, { status: 'DELIVERED' });
+    // Riders also get orders that were already waiting before this run. They are delivered, but not counted.
+    if (!readyAt.has(offer.order_id)) {
+      olderOrders.add(offer.order_id);
+      return;
+    }
     if (delivered.status === 200) deliveredOrders.add(offer.order_id);
     else {
       failedDeliveries++;
@@ -181,6 +188,8 @@ if (deliveredOrders.size < ORDER_COUNT) problems.push(`${ORDER_COUNT - delivered
 
 console.log(`Delivered: ${deliveredOrders.size} of ${ORDER_COUNT}`);
 console.log(`Seconds until a rider saw the order: half under ${percentile(0.5)}, 95% under ${percentile(0.95)}, slowest ${secondsToOffer.at(-1)?.toFixed(1)}`);
-console.log(`Failed requests: ${errorCount}`);
+if (olderOrders.size > 0) console.log(`Also delivered ${olderOrders.size} orders from before this run`);
+console.log(`Failed requests: ${failedRequests.length}`);
+for (const failedRequest of failedRequests.slice(0, 10)) console.log(`  ${failedRequest}`);
 console.log(problems.length === 0 ? 'No problems: no order had two riders, no rider had too many orders' : `PROBLEMS:\n${problems.join('\n')}`);
 process.exit(problems.length === 0 ? 0 : 1);
