@@ -105,3 +105,6 @@ A case is closed only when the last column names a passing test.
 | 99 | 7 | The AI thinks that a question is about something else | The facts come with the refusal | `tests/support.test.ts`: an AI answer that only refuses the question still brings the facts |
 | 100 | 8 | A home with IPv6 has very many addresses | Not possible today: the live app has only IPv4 addresses | Checked in DNS on 25 Dec |
 | 101 | 1 | An address that cannot be read, such as `/api/%zz`, or with a part that is too long | 400 or 414 in the standard error format, without repeating the address | `tests/app.test.ts`: an address that cannot be read gives an error in the standard format |
+| 102 | Page | Another website calls the API from a browser | The browser refuses: only the page in `WEB_URL` is allowed | `tests/app.test.ts` |
+| 103 | Page | Someone pays another customer's order with pretend money, or the test mode is off | Refused | `tests/mock-provider.test.ts` |
+| 104 | Page | A visitor forgets an open demo page | It finishes the order after a minute and then sends nothing | `tests/order-demo.test.ts` in the page's project |

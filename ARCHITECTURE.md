@@ -210,7 +210,7 @@ We send no names, ids, tokens or positions to the AI. The question itself is sen
 - Passwords are stored as scrypt hashes. A wrong email and a wrong password get the same answer.
 - Every route that needs a login checks the role first, and then whether the person belongs to the order.
 - Unexpected errors are logged, and the caller only reads "Something went wrong".
-- The live demo is open on purpose, so that it can be tested. `POST /api/eval/actors` gives customer, restaurant and rider tokens to anyone. The README lists test accounts, and one is an admin, who can read every order and cancel it until pickup. A real service must never set `EVAL_ENABLED` or `DEMO_PASSWORD`.
+- The live demo is open on purpose, so that it can be tested. `POST /api/eval/actors` gives customer, restaurant and rider tokens to anyone, and `POST /api/eval/pay` lets a customer pay their own order with pretend money. The server signs that payment itself, so the secret never reaches a browser. The README lists test accounts, and one is an admin, who can read every order and cancel it until pickup. A real service must never set `EVAL_ENABLED` or `DEMO_PASSWORD`.
 - Secrets are environment variables and never in the repository.
 
 | Limit per minute | |

@@ -68,3 +68,10 @@ test('the Gemini key is optional', () => {
   expect(loadConfig(VALID_SETTINGS).GEMINI_API_KEY).toBeUndefined();
   expect(loadConfig({ ...VALID_SETTINGS, GEMINI_API_KEY: 'AQ.abc-123_x' }).GEMINI_API_KEY).toBe('AQ.abc-123_x');
 });
+
+test('WEB_URL is optional, and must be a web address', () => {
+  expect(loadConfig(VALID_SETTINGS).WEB_URL).toBeUndefined();
+  expect(loadConfig({ ...VALID_SETTINGS, WEB_URL: 'https://tomato.test/live/' }).WEB_URL).toBe('https://tomato.test/live/');
+  expect(() => loadConfig({ ...VALID_SETTINGS, WEB_URL: 'tomato.test' })).toThrow(/WEB_URL/);
+  expect(() => loadConfig({ ...VALID_SETTINGS, WEB_URL: 'javascript:alert(1)' })).toThrow(/WEB_URL/);
+});

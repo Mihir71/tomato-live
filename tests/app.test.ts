@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { z } from 'zod';
 import { buildApp } from '../src/app.ts';
+import { requireRole } from '../src/auth/auth.ts';
 import { AppError, errorResponseSchema } from '../src/shared/errors.ts';
 
 let app: FastifyInstance;
@@ -89,4 +90,49 @@ test('an unexpected crash gives 500 and hides the reason', async () => {
   const response = await app.inject('/test/crash');
   expect(response.statusCode).toBe(500);
   expect(response.json()).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Something went wrong' } });
+});
+
+test('without WEB_URL there is no first page, and no other page may call the API', async () => {
+  expect((await app.inject('/')).statusCode).toBe(404);
+  const response = await app.inject({ url: '/health', headers: { origin: 'https://tomato.test' } });
+  expect(response.headers).not.toHaveProperty('access-control-allow-origin');
+});
+
+test('with WEB_URL, / leads to the web page, and only that page may call the API', async () => {
+  const webApp = buildApp(
+    { JWT_SECRET: 'a-secret-used-only-in-the-tests-123', WEB_URL: 'https://tomato.test/live/' },
+    { logger: false },
+  );
+  try {
+    webApp.get('/test/private', { onRequest: requireRole('rider') }, () => 'ok');
+
+    const firstPage = await webApp.inject('/');
+    expect(firstPage.statusCode).toBe(302);
+    expect(firstPage.headers.location).toBe('https://tomato.test/live/');
+
+    // Before a request with a token, a browser first asks for permission, without the token.
+    const permission = await webApp.inject({
+      method: 'OPTIONS',
+      url: '/test/private',
+      headers: {
+        origin: 'https://tomato.test',
+        'access-control-request-method': 'POST',
+        'access-control-request-headers': 'authorization,idempotency-key,x-signature',
+      },
+    });
+    expect(permission.statusCode).toBe(204);
+    expect(permission.headers['access-control-allow-methods']).toContain('POST');
+    expect(permission.headers['access-control-allow-headers']).toBe('authorization,idempotency-key,x-signature');
+
+    // The page must be able to read errors too.
+    const refused = await webApp.inject({ url: '/test/private', headers: { origin: 'https://tomato.test' } });
+    expect(refused.statusCode).toBe(401);
+    expect(refused.headers['access-control-allow-origin']).toBe('https://tomato.test');
+
+    // Browsers compare this with the address of the page that asked, so another page is refused.
+    const stranger = await webApp.inject({ url: '/health', headers: { origin: 'https://stranger.test' } });
+    expect(stranger.headers['access-control-allow-origin']).toBe('https://tomato.test');
+  } finally {
+    await webApp.close();
+  }
 });

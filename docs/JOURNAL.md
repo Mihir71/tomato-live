@@ -399,3 +399,16 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **Live check (25 Dec):** of 12 wrong logins, each with another made-up `x-forwarded-for`, numbers 11 and 12 got 429. "Why is it late?" got a real answer. The simulator delivered 300 of 300 orders with no failed request and no 429. A rider saw an order within 1.2 seconds for half of them and 2.1 seconds for 95%.
 
 **One more error format.** While checking the README we found that an address such as `/api/%zz` got Fastify's own error format. Now it gets ours. The first version of the fix repeated the whole address in the message, with any private data in it. Our test found that, so the message is now a fixed text.
+
+## The demo page
+
+**What we built.** A web page that plays one real order: customer, kitchen, rider and a list of all requests. Five buttons try to break the server. It is a separate project, `tomato-live-web`.
+
+**What the server needed.** Two small things. `WEB_URL` lets the browser call our API from that page only. `POST /api/eval/pay` plays the payment provider: it signs the payment and sends it to our own webhook. The page cannot do that itself, because everybody can read the code of a page, and with it the secret.
+
+**What we learned**
+- Dispatch asks every online rider within 10 km. Riders of the demo in Bengaluru could have received the orders of someone else's test. So the demo runs in six smaller cities, and rush hour in the Arabian Sea.
+- A forgotten browser tab would keep the free database awake all day. After a minute without a click, the page finishes the order by itself and goes quiet.
+- Three review rounds found bugs that our own happy path never showed. One lost answer made the page say "The server accepted too late. That is a bug!", because it took "no answer" for "no offer". The two must never be mixed up.
+- One of our fixes broke something else: when we made the page go quiet after the delivery, the test buttons went quiet too. Now a test presses them after the delivery.
+- An order that nobody can cancel and no rider takes stays in the queue and slows down other orders. So the page finishes the search even when the visitor leaves.

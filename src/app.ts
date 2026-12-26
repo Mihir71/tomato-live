@@ -1,3 +1,4 @@
+import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
@@ -13,6 +14,7 @@ import { evalRoutes } from './eval/eval.ts';
 import { healthRoutes } from './health.ts';
 import { loginRoutes } from './auth/login.ts';
 import { orderRoutes } from './orders/order-routes.ts';
+import { mockProviderRoutes } from './payments/mock-provider.ts';
 import { paymentRoutes } from './payments/payment-routes.ts';
 import { riderLocationRoutes } from './riders/rider-location-routes.ts';
 import { supportRoutes } from './support/support-routes.ts';
@@ -25,9 +27,12 @@ const DEFAULT_OPTIONS: FastifyServerOptions = {
   logController: new LogController({ disableRequestLogging: true }),
 };
 
+// How long browsers may remember that the web page is allowed to call an address. Chrome's own maximum is two hours.
+const REMEMBER_PERMISSION_SECONDS = 2 * 60 * 60;
+
 // Builds the app without opening a port, so tests can use it directly.
 export function buildApp(
-  config: Pick<Config, 'JWT_SECRET'>,
+  config: Pick<Config, 'JWT_SECRET' | 'WEB_URL'>,
   options: FastifyServerOptions = DEFAULT_OPTIONS,
 ): FastifyInstance {
   const app = Fastify({ ...options, frameworkErrors: sendAddressError });
@@ -37,6 +42,7 @@ export function buildApp(
   app.setSerializerCompiler(serializerCompiler);
   registerErrorHandling(app);
   registerAuth(app, config.JWT_SECRET);
+  if (config.WEB_URL) openToWebPage(app, config.WEB_URL);
 
   // Swagger must come before the routes, because it only documents routes added after it.
   app.register(swagger, {
@@ -51,6 +57,15 @@ export function buildApp(
 
   app.register(healthRoutes);
   return app;
+}
+
+// A page from another address may read our answers only with this permission.
+function openToWebPage(app: FastifyInstance, webUrl: string): void {
+  app.register(cors, {
+    origin: new URL(webUrl).origin,
+    maxAge: REMEMBER_PERMISSION_SECONDS,
+  });
+  app.get('/', { schema: { hide: true } }, (_request, reply) => reply.redirect(webUrl));
 }
 
 // Adds the routes that need Postgres or Redis. Both connections log through the app, so the app is built first.
@@ -69,5 +84,8 @@ export function registerRoutes(
   app.register(riderLocationRoutes, { redis });
   app.register(offerRoutes, { pool, tracker });
   app.register(supportRoutes, { pool, redis, geminiApiKey: config.GEMINI_API_KEY });
-  if (config.EVAL_ENABLED) app.register(evalRoutes, { pool, redis });
+  if (config.EVAL_ENABLED) {
+    app.register(evalRoutes, { pool, redis });
+    app.register(mockProviderRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });
+  }
 }

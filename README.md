@@ -71,8 +71,9 @@ All settings are environment variables. The app checks them when it starts and s
 | `JWT_SECRET` | Yes | Signs the login tokens, at least 32 characters |
 | `PAYMENT_WEBHOOK_SECRET` | Yes | Shared with the payment provider, at least 16 characters |
 | `PORT` | No | 3000 if not set |
-| `EVAL_ENABLED` | No | `true` turns on `POST /api/eval/actors`, which creates test users and gives their tokens to anyone, without a login. A real service must leave it off |
+| `EVAL_ENABLED` | No | `true` turns on `POST /api/eval/actors`, which creates test users and gives their tokens to anyone, without a login, and `POST /api/eval/pay`, which pays an order with pretend money. A real service must leave it off |
 | `DEMO_PASSWORD` | No | Creates the four test accounts with this password |
+| `WEB_URL` | No | Address of the demo page. `/` then opens it, and browsers let that page call the API |
 | `GEMINI_API_KEY` | No | Key for Google Gemini. Without it, support answers without AI |
 
 ## API
@@ -93,6 +94,7 @@ Everything is described in `/docs`. The most important addresses:
 | `POST /api/support/ask` | People of the order, admin | Ask where an order is, or why it is late |
 | `GET /api/support/delays` | Admin | List late orders with their reasons |
 | `POST /api/eval/actors` | Test tools | Create test users |
+| `POST /api/eval/pay` | Customer of the order | Pay with pretend money, through the real signed webhook |
 
 Amounts are in rupees. The API answers every error in this format:
 

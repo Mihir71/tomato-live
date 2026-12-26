@@ -16,6 +16,8 @@ const settingsSchema = z.object({
   EVAL_ENABLED: z.stringbool().default(false),
   // The password of the test accounts in the README. Without it, no test accounts are created.
   DEMO_PASSWORD: z.string().min(8).optional(),
+  // The address of the web page. "/" leads there, and browsers let only that page call the API.
+  WEB_URL: z.url({ protocol: /^https?$/, hostname: ANY_HOST, error: 'Must be an http:// or https:// address' }).optional(),
   // For the AI in /api/support/ask. Without it, support answers without AI.
   // It is sent in a header. A key with a line break would fail there, and the error would show it in the log.
   GEMINI_API_KEY: z.string().regex(/^[\x21-\x7e]+$/, 'Must be one line without spaces').optional(),
