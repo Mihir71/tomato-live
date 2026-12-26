@@ -205,5 +205,3 @@ One run against the live app on 25 December 2026, with 100 riders and 300 orders
 ## More
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the parts work together, and why they were built this way
-- [docs/EDGE_CASES.md](docs/EDGE_CASES.md): what can go wrong, what should happen, and the test for it
-- [docs/JOURNAL.md](docs/JOURNAL.md): what was built, what broke and what we learned
