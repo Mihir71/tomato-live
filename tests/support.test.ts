@@ -185,7 +185,7 @@ test.each<[Step | undefined, string]>([
 test('support does not promise a rider when the search for one has ended', async () => {
   const orderId = await createOrder('READY');
   const searching = 'The food is ready and we are looking for a rider.';
-  await setTimes(orderId, { READY: 180 });
+  await setTimes(orderId, { ACCEPTED: 600, READY: 180 }); // the kitchen was even slower
   expect((await ask(orderId)).json().answer).toContain(searching); // a test restaurant: the search never ends
 
   await pool.query('UPDATE users SET signed_up = true WHERE id = $1', [restaurant.id]);

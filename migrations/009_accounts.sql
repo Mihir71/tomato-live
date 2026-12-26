@@ -28,25 +28,22 @@ CREATE TABLE email_links (
 -- A list of {"name", "price_paise"}. A menu is always read and replaced as a whole. Test restaurants have none.
 ALTER TABLE restaurants ADD COLUMN menu jsonb NOT NULL DEFAULT '[]';
 
--- For restaurants who signed up, the search for a rider ends two hours after the food was ready.
+-- Ready orders without a rider. For restaurants who signed up, the search ends two hours after the food was ready.
 -- Often no such rider is online, and the worker would look for one again and again, forever.
-CREATE VIEW ended_searches AS
-SELECT orders.id
+CREATE VIEW rider_searches AS
+SELECT orders.id, orders.restaurant_id, orders.drop_lat, orders.drop_lng, orders.created_at, users.signed_up,
+       users.signed_up AND NOT EXISTS (
+         SELECT FROM order_events
+         WHERE order_events.order_id = orders.id AND order_events.status = 'READY'
+           AND order_events.created_at > now() - interval '2 hours'
+       ) AS has_ended
 FROM orders JOIN users ON users.id = orders.restaurant_id
-WHERE orders.status = 'READY' AND orders.rider_id IS NULL AND users.signed_up
-  AND NOT EXISTS (
-    SELECT FROM order_events
-    WHERE order_events.order_id = orders.id AND order_events.status = 'READY'
-      AND order_events.created_at > now() - interval '2 hours'
-  );
+WHERE orders.status = 'READY' AND orders.rider_id IS NULL;
 
--- Orders that need a rider. An order whose search has ended stays while it has an open offer,
+-- Orders the worker must look at. One whose search has ended stays while it has an open offer,
 -- because the worker must still close that offer to give the rider the place back.
 CREATE VIEW orders_to_dispatch AS
-SELECT orders.id, orders.restaurant_id, orders.drop_lat, orders.drop_lng, orders.created_at, users.signed_up
-FROM orders JOIN users ON users.id = orders.restaurant_id
-WHERE orders.status = 'READY' AND orders.rider_id IS NULL
-  AND (
-    NOT EXISTS (SELECT FROM ended_searches WHERE ended_searches.id = orders.id)
-    OR EXISTS (SELECT FROM offers WHERE offers.order_id = orders.id AND offers.status = 'PENDING')
-  );
+SELECT id, restaurant_id, drop_lat, drop_lng, created_at, signed_up
+FROM rider_searches
+WHERE NOT has_ended
+   OR EXISTS (SELECT FROM offers WHERE offers.order_id = rider_searches.id AND offers.status = 'PENDING');

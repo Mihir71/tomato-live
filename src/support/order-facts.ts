@@ -40,7 +40,8 @@ export async function readOrderFacts(
   const searchHasEnded = order.status === 'READY' && order.rider_id === null && (await hasSearchEnded(pool, order.id));
   const [eta, delayReason] = await Promise.all([
     searchHasEnded ? null : readEta(pool, redis, log, order), // without a rider, the food will not arrive
-    order.status === 'CANCELLED' ? null : readDelayReason(pool, order.id),
+    // After two hours without a rider, this is the reason that counts, even if an earlier step took longer.
+    searchHasEnded ? ('FINDING_RIDER' as const) : order.status === 'CANCELLED' ? null : readDelayReason(pool, order.id),
   ]);
   const etaMinutes = eta && Math.ceil(eta.seconds / 60);
   return {
@@ -55,8 +56,9 @@ export async function readOrderFacts(
 // An offer that ran out may still be PENDING, because the worker closes offers only while riders are online.
 async function hasSearchEnded(pool: Pool, orderId: string): Promise<boolean> {
   const { rowCount } = await pool.query(
-    `SELECT FROM ended_searches
-     WHERE id = $1 AND NOT EXISTS (SELECT FROM offers WHERE order_id = $1 AND status = 'PENDING' AND expires_at > now())`,
+    `SELECT FROM rider_searches
+     WHERE id = $1 AND has_ended
+       AND NOT EXISTS (SELECT FROM offers WHERE order_id = $1 AND status = 'PENDING' AND expires_at > now())`,
     [orderId],
   );
   return rowCount === 1;
