@@ -190,7 +190,7 @@ test('support does not promise a rider when the search for one has ended', async
 
   await pool.query('UPDATE users SET signed_up = true WHERE id = $1', [restaurant.id]);
   expect((await ask(orderId)).json()).toMatchObject({
-    answer: 'The food is ready, but we found no rider and have stopped looking. The order is late because it took long to find a rider.',
+    answer: 'The food is ready, but we found no rider and have stopped looking. The order is late because we found no rider.',
     status: 'READY',
     eta_minutes: null,
     delay_reason: 'FINDING_RIDER',
@@ -198,6 +198,13 @@ test('support does not promise a rider when the search for one has ended', async
 
   await setTimes(orderId, { READY: 60 });
   expect((await ask(orderId)).json().answer).toContain(searching);
+
+  // An offer counts while the rider can still accept it, but not after it ran out, even if nobody has closed it.
+  await setTimes(orderId, { READY: 180 });
+  await pool.query("INSERT INTO offers (order_id, rider_id, expires_at) VALUES ($1, $2, now() + interval '30 seconds')", [orderId, rider.id]);
+  expect((await ask(orderId)).json().answer).toContain(searching);
+  await pool.query("UPDATE offers SET expires_at = now() - interval '1 second'");
+  expect((await ask(orderId)).json().answer).toContain('have stopped looking');
 });
 
 test('a cancelled order is never called late', async () => {

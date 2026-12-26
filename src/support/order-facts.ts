@@ -24,6 +24,7 @@ const SLOW_STEPS: Record<DelayReason, string> = {
 };
 
 const SEARCH_HAS_ENDED = 'The food is ready, but we found no rider and have stopped looking.';
+const LATE_WITHOUT_RIDER = 'The order is late because we found no rider.';
 
 // Everything at once, for when nobody picks the sentences that fit the question.
 export function joinAllFacts({ statusSentences, delaySentences }: OrderFacts): string {
@@ -36,27 +37,26 @@ export async function readOrderFacts(
   log: FastifyBaseLogger,
   order: Order,
 ): Promise<OrderFacts> {
-  const [searchHasEnded, delayReason] = await Promise.all([
-    hasSearchEnded(pool, order.id),
+  const searchHasEnded = order.status === 'READY' && order.rider_id === null && (await hasSearchEnded(pool, order.id));
+  const [eta, delayReason] = await Promise.all([
+    searchHasEnded ? null : readEta(pool, redis, log, order), // without a rider, the food will not arrive
     order.status === 'CANCELLED' ? null : readDelayReason(pool, order.id),
   ]);
-  // Without a rider, the food will not arrive.
-  const eta = searchHasEnded ? null : await readEta(pool, redis, log, order);
   const etaMinutes = eta && Math.ceil(eta.seconds / 60);
   return {
     etaMinutes,
     delayReason,
     statusSentences: [searchHasEnded ? SEARCH_HAS_ENDED : statusSentence(order), ...(eta && etaMinutes ? [etaSentence(eta.quality, etaMinutes)] : [])],
-    delaySentences: [delaySentence(order, delayReason)],
+    delaySentences: [searchHasEnded ? LATE_WITHOUT_RIDER : delaySentence(order, delayReason)],
   };
 }
 
-// True for a ready order that no rider will get any more. One query reads the order and the search together,
-// so an order that a rider accepts at this moment never counts.
+// One query reads the order and its offers together, so an order that a rider accepts at this moment never counts.
+// An offer that ran out may still be PENDING, because the worker closes offers only while riders are online.
 async function hasSearchEnded(pool: Pool, orderId: string): Promise<boolean> {
   const { rowCount } = await pool.query(
-    `SELECT FROM orders
-     WHERE id = $1 AND status = 'READY' AND rider_id IS NULL AND id NOT IN (SELECT id FROM orders_to_dispatch WHERE id = $1)`,
+    `SELECT FROM ended_searches
+     WHERE id = $1 AND NOT EXISTS (SELECT FROM offers WHERE order_id = $1 AND status = 'PENDING' AND expires_at > now())`,
     [orderId],
   );
   return rowCount === 1;

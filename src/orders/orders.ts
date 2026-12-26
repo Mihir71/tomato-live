@@ -213,7 +213,8 @@ const OWN_ORDERS: Record<Exclude<Role, 'admin'>, string> = {
 };
 
 const IS_FINISHED = "status IN ('DELIVERED', 'CANCELLED')";
-// Null for open orders.
+// Null for open orders. Every read looks this up for all finished orders of the user. That is fine for some thousands:
+// 20,000 took 0.2 seconds on a laptop. Beyond that, orders need their own column finished_at with an index.
 const FINISHED_AT = `(SELECT created_at FROM order_events WHERE order_id = orders.id AND order_events.${IS_FINISHED})`;
 
 export async function listOwnOrders(pool: Pool, userId: string, role: Exclude<Role, 'admin'>): Promise<OwnOrder[]> {
@@ -227,7 +228,7 @@ export async function listOwnOrders(pool: Pool, userId: string, role: Exclude<Ro
        (SELECT id FROM orders WHERE ${OWN_ORDERS[role]} AND ${IS_FINISHED}
         ORDER BY ${FINISHED_AT} DESC LIMIT $3)
      )
-     ORDER BY ${IS_FINISHED}, coalesce(${FINISHED_AT}, created_at) DESC`,
+     ORDER BY ${FINISHED_AT} DESC NULLS FIRST, created_at DESC`,
     [userId, MAX_LISTED_OPEN, MAX_LISTED_FINISHED],
   );
   return rows.map((row) => ({ ...toOrder(row), restaurant: row.restaurant }));
