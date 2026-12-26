@@ -69,6 +69,17 @@ test('the Gemini key is optional', () => {
   expect(loadConfig({ ...VALID_SETTINGS, GEMINI_API_KEY: 'AQ.abc-123_x' }).GEMINI_API_KEY).toBe('AQ.abc-123_x');
 });
 
+test('emails need a key, a sender and the web page together, or nothing of it', () => {
+  const settings = { EMAIL_API_KEY: 'an-email-key', EMAIL_SENDER: 'hello@tomato.test', WEB_URL: 'https://tomato.test' };
+  expect(loadConfig({ ...VALID_SETTINGS, ...settings })).toMatchObject(settings);
+  expect(loadConfig({ ...VALID_SETTINGS, WEB_URL: settings.WEB_URL }).EMAIL_API_KEY).toBeUndefined();
+  for (const missing of ['EMAIL_API_KEY', 'EMAIL_SENDER', 'WEB_URL']) {
+    expect(() => loadConfig({ ...VALID_SETTINGS, ...settings, [missing]: undefined })).toThrow(/EMAIL_API_KEY: Works only together/);
+  }
+  expect(() => loadConfig({ ...VALID_SETTINGS, ...settings, EMAIL_SENDER: 'nobody' })).toThrow(/EMAIL_SENDER/);
+  expect(() => loadConfig({ ...VALID_SETTINGS, ...settings, EMAIL_API_KEY: 'two\nlines' })).toThrow(/EMAIL_API_KEY: Must be one line/);
+});
+
 test('WEB_URL is optional, and must be a web address', () => {
   expect(loadConfig(VALID_SETTINGS).WEB_URL).toBeUndefined();
   expect(loadConfig({ ...VALID_SETTINGS, WEB_URL: 'https://tomato.test/live/' }).WEB_URL).toBe('https://tomato.test/live/');

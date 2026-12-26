@@ -2,7 +2,7 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
+import { NEEDS_TOKEN, requireRole, type Role } from '../auth/auth.ts';
 import type { Dispatcher } from '../dispatch/dispatcher.ts';
 import { errorResponseSchema } from '../shared/errors.ts';
 import { limitPerUser } from '../shared/rate-limit.ts';
@@ -10,6 +10,7 @@ import type { Tracker } from '../tracking/tracker.ts';
 import {
   changeStatus,
   createOrder,
+  listOwnOrders,
   newOrderSchema,
   nextStatusSchema,
   orderSchema,
@@ -19,6 +20,8 @@ import {
 
 // High, because the contest's simulator may place its 150 orders per minute as one customer.
 const NEW_ORDERS_PER_MINUTE = 300;
+// The web page asks every few seconds.
+const ORDER_LISTS_PER_MINUTE = 60;
 
 export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; dispatcher: Dispatcher; tracker: Tracker }> = (
   app,
@@ -53,6 +56,26 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; d
       const orderId = await createOrder(pool, request.user.id, request.headers['idempotency-key'], request.body);
       return reply.code(201).send(await readOrder(pool, orderId));
     },
+  );
+
+  app.get(
+    '/api/orders',
+    {
+      onRequest: [requireRole('customer', 'restaurant', 'rider'), limitPerUser(redis, ORDER_LISTS_PER_MINUTE)],
+      schema: {
+        summary: 'List your own orders, the newest first',
+        description: 'Customers and restaurants see their latest orders. Riders see the orders they are delivering now.',
+        tags: ['Orders'],
+        security: NEEDS_TOKEN,
+        response: {
+          200: z.object({ orders: z.array(orderSchema) }),
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          429: errorResponseSchema,
+        },
+      },
+    },
+    async ({ user }) => ({ orders: await listOwnOrders(pool, user.id, user.role as Exclude<Role, 'admin'>) }),
   );
 
   app.get(
@@ -104,7 +127,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; d
       const order = await changeStatus(pool, request.params.id, request.body.status, request.user);
       await tracker.orderChanged(order.id);
       if (order.status === 'READY') await dispatcher.queueOrder(order.id);
-      if (order.status === 'DELIVERED' || order.status === 'CANCELLED') await dispatcher.wakeWaitingOrders();
+      if (order.status === 'DELIVERED' || order.status === 'CANCELLED') await dispatcher.wakeWaitingOrders(order.id);
       return order;
     },
   );

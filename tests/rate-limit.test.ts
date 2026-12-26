@@ -70,6 +70,10 @@ async function send(copy: FastifyInstance, request: InjectOptions, times: number
 // Empty requests are refused with 400, but they are counted like all others.
 test.each<[string, string, Role | undefined, number]>([
   ['login', '/api/auth/login', undefined, 10],
+  ['sign-ups', '/api/auth/signup', undefined, 10],
+  ['confirmed emails', '/api/auth/confirm-email', undefined, 10],
+  ['forgotten passwords', '/api/auth/forgot-password', undefined, 10],
+  ['new passwords', '/api/auth/reset-password', undefined, 10],
   ['test users', '/api/eval/actors', undefined, 30],
   ['new orders', '/api/orders', 'customer', 300],
   ['positions', `/api/riders/${randomUUID()}/location`, 'rider', 120],

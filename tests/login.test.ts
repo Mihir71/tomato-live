@@ -120,15 +120,30 @@ test('starting again adds no accounts, and a new password replaces the old one',
   const before = await readAccounts();
   await Promise.all([saveDemoAccounts(pool, 'the-new-password'), saveDemoAccounts(pool, 'the-new-password')]);
   expect(await readAccounts()).toEqual(before);
-  expect(before).toHaveLength(4);
+  expect(before).toHaveLength(6);
 
   expect((await login({ email: 'rider@tomato.test', password: PASSWORD })).statusCode).toBe(401);
   expect((await login({ email: 'rider@tomato.test', password: 'the-new-password' })).statusCode).toBe(200);
 });
 
 test('the test rider and restaurant can be used for orders', async () => {
-  const { rows: riders } = await pool.query('SELECT email, capacity FROM riders JOIN users USING (id)');
-  expect(riders).toEqual([{ email: 'rider@tomato.test', capacity: 2 }]);
-  const { rows: restaurants } = await pool.query('SELECT email FROM restaurants JOIN users USING (id)');
-  expect(restaurants).toEqual([{ email: 'restaurant@tomato.test' }]);
+  const { rows: riders } = await pool.query('SELECT email, capacity, signed_up FROM riders JOIN users USING (id) ORDER BY email');
+  expect(riders).toEqual([
+    { email: 'rider@tomato.test', capacity: 2, signed_up: false },
+    { email: 'scooter@tomato.test', capacity: 2, signed_up: true },
+  ]);
+  const { rows: restaurants } = await pool.query('SELECT email, signed_up FROM restaurants JOIN users USING (id) ORDER BY email');
+  expect(restaurants).toEqual([
+    { email: 'kitchen@tomato.test', signed_up: true },
+    { email: 'restaurant@tomato.test', signed_up: false },
+  ]);
+});
+
+test('starting again repairs the menu of the kitchen, because everyone knows its password', async () => {
+  const readMenu = async () => (await pool.query('SELECT name, price_paise FROM dishes ORDER BY line_number')).rows;
+  const menu = await readMenu();
+  expect(menu.length).toBeGreaterThan(0);
+  await pool.query("UPDATE dishes SET name = 'nonsense ' || line_number");
+  await saveDemoAccounts(pool, PASSWORD);
+  expect(await readMenu()).toEqual(menu);
 });

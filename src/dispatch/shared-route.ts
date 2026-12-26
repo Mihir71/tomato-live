@@ -7,17 +7,22 @@ const MAX_DETOUR_IN_SURGE_KM = 3;
 
 export type Trip = { restaurant: Location; drop: Location };
 
+type RouteSearch = {
+  trip: Trip;
+  // These may get a second order.
+  closeRiderIds: string[];
+  // All riders within areaKm, where we look for a surge.
+  nearbyRiderIds: string[];
+  areaKm: number;
+  // Restaurants who signed up and test restaurants have their own riders, so each has its own surge.
+  signedUp: boolean;
+};
+
 // Riders who are about to pick up one other order that fits on the same route, the shortest detour first.
 // That other order is accepted, or it is offered to them and they can still accept it.
 // Like the search by distance, this only suggests riders: make_offer still checks for a free place.
-// closeRiderIds may get a second order. nearbyRiderIds are all riders within areaKm, where we look for a surge.
-export async function findRidersOnRoute(
-  pool: Pool,
-  trip: Trip,
-  closeRiderIds: string[],
-  nearbyRiderIds: string[],
-  areaKm: number,
-): Promise<string[]> {
+export async function findRidersOnRoute(pool: Pool, search: RouteSearch): Promise<string[]> {
+  const { trip, closeRiderIds } = search;
   if (closeRiderIds.length === 0) return [];
   // unnest and not ANY: with thousands of close riders, Postgres could compare every offer with the whole list.
   const { rows } = await pool.query<{
@@ -51,20 +56,21 @@ export async function findRidersOnRoute(
     .sort((first, second) => first.detour - second.detour);
 
   const needsSurge = ridersOnRoute.some(({ detour }) => detour > MAX_DETOUR_KM);
-  const surge = needsSurge && (await isSurge(pool, trip.restaurant, nearbyRiderIds, areaKm));
+  const surge = needsSurge && (await isSurge(pool, search));
   const maxDetour = surge ? MAX_DETOUR_IN_SURGE_KM : MAX_DETOUR_KM;
   return ridersOnRoute.filter(({ detour }) => detour <= maxDetour).map(({ riderId }) => riderId);
 }
 
 // Surge: more orders are waiting in this area than there are riders without an order, so some riders must carry two.
-async function isSurge(pool: Pool, centre: Location, nearbyRiderIds: string[], areaKm: number): Promise<boolean> {
+async function isSurge(pool: Pool, { trip, nearbyRiderIds, areaKm, signedUp }: RouteSearch): Promise<boolean> {
   const [waitingOrders, ridersWithoutOrder] = await Promise.all([
     pool.query<Location & { order_count: number }>(
       `SELECT restaurants.lat, restaurants.lng, count(*)::int AS order_count
-       FROM orders JOIN restaurants ON restaurants.id = orders.restaurant_id
-       WHERE orders.status = 'READY' AND orders.rider_id IS NULL
-         AND NOT EXISTS (SELECT FROM offers WHERE order_id = orders.id AND status = 'PENDING')
+       FROM orders_to_dispatch AS waiting JOIN restaurants ON restaurants.id = waiting.restaurant_id
+       WHERE waiting.signed_up = $1
+         AND NOT EXISTS (SELECT FROM offers WHERE order_id = waiting.id AND status = 'PENDING')
        GROUP BY restaurants.id`,
+      [signedUp],
     ),
     pool.query<{ rider_count: number }>(
       'SELECT count(*)::int AS rider_count FROM riders WHERE id = ANY($1::uuid[]) AND load = 0',
@@ -72,7 +78,7 @@ async function isSurge(pool: Pool, centre: Location, nearbyRiderIds: string[], a
     ),
   ]);
   const waitingCount = waitingOrders.rows
-    .filter((restaurant) => distanceKm(centre, restaurant) <= areaKm)
+    .filter((restaurant) => distanceKm(trip.restaurant, restaurant) <= areaKm)
     .reduce((sum, { order_count }) => sum + order_count, 0);
   return waitingCount > ridersWithoutOrder.rows[0]!.rider_count;
 }

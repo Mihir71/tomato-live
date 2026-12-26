@@ -3,6 +3,9 @@ import { z } from 'zod';
 // Without this check, an address with no host would quietly connect to localhost.
 const ANY_HOST = /./;
 
+// Keys are sent in a header. One with a line break would fail there, and the error would show it in the log.
+const headerValueSchema = z.string().regex(/^[\x21-\x7e]+$/, 'Must be one line without spaces');
+
 const settingsSchema = z.object({
   // An empty value becomes 0, so min(1) rejects it instead of letting the system pick a random port.
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -19,8 +22,13 @@ const settingsSchema = z.object({
   // The address of the web page. "/" leads there, and browsers let only that page call the API.
   WEB_URL: z.url({ protocol: /^https?$/, hostname: ANY_HOST, error: 'Must be an http:// or https:// address' }).optional(),
   // For the AI in /api/support/ask. Without it, support answers without AI.
-  // It is sent in a header. A key with a line break would fail there, and the error would show it in the log.
-  GEMINI_API_KEY: z.string().regex(/^[\x21-\x7e]+$/, 'Must be one line without spaces').optional(),
+  GEMINI_API_KEY: headerValueSchema.optional(),
+  // For the links that confirm an email address or change a password. Without them, nobody has to confirm anything.
+  EMAIL_API_KEY: headerValueSchema.optional(),
+  EMAIL_SENDER: z.email().optional(),
+}).refine(({ EMAIL_API_KEY, EMAIL_SENDER, WEB_URL }) => (EMAIL_API_KEY || EMAIL_SENDER ? EMAIL_API_KEY && EMAIL_SENDER && WEB_URL : true), {
+  path: ['EMAIL_API_KEY'],
+  error: 'Works only together with EMAIL_SENDER and WEB_URL',
 });
 
 export type Config = z.infer<typeof settingsSchema>;

@@ -18,7 +18,7 @@ const ORDERS_TO_WAKE = 5;
 
 export type Dispatcher = {
   queueOrder: (orderId: string) => Promise<void>;
-  wakeWaitingOrders: () => Promise<void>;
+  wakeWaitingOrders: (finishedOrderId: string) => Promise<void>;
   close: () => Promise<void>;
 };
 
@@ -73,9 +73,7 @@ export function startDispatcher(pool: Pool, redis: Redis, log: FastifyBaseLogger
 
   // NX leaves the orders alone that are already in the queue.
   async function addMissingOrders(): Promise<void> {
-    const { rows } = await pool.query<{ id: string }>(
-      "SELECT id FROM orders WHERE status = 'READY' AND rider_id IS NULL",
-    );
+    const { rows } = await pool.query<{ id: string }>('SELECT id FROM orders_to_dispatch');
     if (rows.length > 0) await redis.zadd(QUEUE_KEY, 'NX', ...rows.flatMap(({ id }) => [Date.now(), id]));
   }
 
@@ -93,13 +91,15 @@ export function startDispatcher(pool: Pool, redis: Redis, log: FastifyBaseLogger
     },
 
     // Call this when a rider has a free place again. If it fails, the waiting orders are tried again soon anyway.
-    async wakeWaitingOrders() {
+    // Only orders this rider may get: those of test restaurants, or those of restaurants who signed up.
+    async wakeWaitingOrders(finishedOrderId) {
       try {
         const { rows } = await pool.query<{ id: string }>(
-          `SELECT id FROM orders WHERE status = 'READY' AND rider_id IS NULL
-           AND NOT EXISTS (SELECT FROM offers WHERE order_id = orders.id AND status = 'PENDING')
-           ORDER BY created_at LIMIT $1`,
-          [ORDERS_TO_WAKE],
+          `SELECT id FROM orders_to_dispatch AS waiting
+           WHERE NOT EXISTS (SELECT FROM offers WHERE order_id = waiting.id AND status = 'PENDING')
+             AND signed_up = (SELECT users.signed_up FROM orders JOIN users ON users.id = restaurant_id WHERE orders.id = $1)
+           ORDER BY created_at LIMIT $2`,
+          [finishedOrderId, ORDERS_TO_WAKE],
         );
         if (rows.length === 0) return;
         await redis.zadd(QUEUE_KEY, ...rows.flatMap(({ id }) => [Date.now(), id]));

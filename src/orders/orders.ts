@@ -3,17 +3,19 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { Role, User } from '../auth/auth.ts';
 import { closeOffer } from '../dispatch/offers.ts';
+import { assertOnMenu } from '../restaurants/restaurants.ts';
 import { AppError } from '../shared/errors.ts';
 import { locationSchema } from '../shared/location.ts';
 import { inTransaction } from '../shared/postgres.ts';
+import { PAISE_PER_RUPEE, pricedItemSchema, toPaise } from '../shared/priced-item.ts';
 import { lockOrder } from './lock-order.ts';
 
-// With these limits the largest total is 1,000,000,000 paise, which fits the integer column.
+// With these limits and the highest price, the largest total is 1,000,000,000 paise, which fits the integer column.
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 20;
-const MAX_PRICE_IN_RUPEES = 10_000;
 
-const PAISE_PER_RUPEE = 100;
+// The newest ones. Enough for a day, and the answer stays small.
+const MAX_LISTED_ORDERS = 50;
 
 export const orderStatusSchema = z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']);
 type OrderStatus = z.infer<typeof orderStatusSchema>;
@@ -35,11 +37,7 @@ const STATUS_STEPS: Record<NextStatus, Partial<Record<Role, OrderStatus[]>>> = {
   },
 };
 
-const newOrderItemSchema = z.object({
-  // Postgres cannot store the character \0 in text.
-  name: z.string().trim().min(1).max(200).regex(/^[^\0]*$/, 'Must not contain a null character'),
-  // Rupees, with at most two decimals.
-  price: z.number().min(0.01).max(MAX_PRICE_IN_RUPEES).multipleOf(0.01),
+const newOrderItemSchema = pricedItemSchema.extend({
   quantity: z.number().int().min(1).max(MAX_QUANTITY),
 });
 
@@ -86,8 +84,7 @@ export async function createOrder(
   idempotencyKey: string,
   newOrder: NewOrder,
 ): Promise<string> {
-  // Rounding removes the tiny errors of decimals: 19.99 * 100 is 1998.9999999999998.
-  const pricesInPaise = newOrder.items.map((item) => Math.round(item.price * PAISE_PER_RUPEE));
+  const pricesInPaise = newOrder.items.map((item) => toPaise(item.price));
   const quantities = newOrder.items.map((item) => item.quantity);
   const names = newOrder.items.map((item) => item.name);
   const totalInPaise = pricesInPaise.reduce((sum, priceInPaise, index) => sum + priceInPaise * quantities[index]!, 0);
@@ -114,6 +111,8 @@ export async function createOrder(
     );
     const orderId = rows[0]?.id;
     if (!orderId) return findRepeatedOrder(client, customerId, idempotencyKey, requestHash);
+    // Only for new orders: repeating a request must work even if the menu has changed since then.
+    await assertOnMenu(client, newOrder.restaurant_id, names, pricesInPaise);
 
     // One query for all items: unnest turns the three lists into rows, and ORDINALITY numbers them.
     await client.query(
@@ -180,18 +179,35 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
   });
 }
 
-export async function readOrder(database: Pool | PoolClient, orderId: string): Promise<Order> {
-  // float8, because pg returns the normal result of sum() as text.
-  const { rows } = await database.query<OrderRow>(
-    `SELECT id, status, customer_id, restaurant_id, rider_id, total_paise, drop_lat, drop_lng, created_at,
-            (SELECT coalesce(sum(amount_paise), 0)::float8 FROM payments WHERE order_id = orders.id) AS received_paise,
-            (SELECT json_agg(order_items ORDER BY line_number) FROM order_items WHERE order_id = orders.id) AS items
-     FROM orders WHERE id = $1`,
-    [orderId],
-  );
-  const row = rows[0];
-  if (!row) throw new AppError(404, 'ORDER_NOT_FOUND', 'This order does not exist');
+// float8, because pg returns the normal result of sum() as text.
+const SELECT_ORDERS = `
+  SELECT id, status, customer_id, restaurant_id, rider_id, total_paise, drop_lat, drop_lng, created_at,
+         (SELECT coalesce(sum(amount_paise), 0)::float8 FROM payments WHERE order_id = orders.id) AS received_paise,
+         (SELECT json_agg(order_items ORDER BY line_number) FROM order_items WHERE order_id = orders.id) AS items
+  FROM orders`;
 
+export async function readOrder(database: Pool | PoolClient, orderId: string): Promise<Order> {
+  const { rows } = await database.query<OrderRow>(`${SELECT_ORDERS} WHERE id = $1`, [orderId]);
+  if (!rows[0]) throw new AppError(404, 'ORDER_NOT_FOUND', 'This order does not exist');
+  return toOrder(rows[0]);
+}
+
+// Riders see what they carry now. Finished orders hold a customer's address, which they no longer need.
+const OWN_ORDERS: Record<Exclude<Role, 'admin'>, string> = {
+  customer: 'customer_id = $1',
+  restaurant: 'restaurant_id = $1',
+  rider: "id IN (SELECT order_id FROM offers WHERE rider_id = $1 AND status = 'ACCEPTED')",
+};
+
+export async function listOwnOrders(pool: Pool, userId: string, role: Exclude<Role, 'admin'>): Promise<Order[]> {
+  const { rows } = await pool.query<OrderRow>(
+    `${SELECT_ORDERS} WHERE ${OWN_ORDERS[role]} ORDER BY created_at DESC LIMIT $2`,
+    [userId, MAX_LISTED_ORDERS],
+  );
+  return rows.map(toOrder);
+}
+
+function toOrder(row: OrderRow): Order {
   const paid = row.received_paise > 0;
   const amountToKeepPaise = paid && row.status !== 'CANCELLED' ? row.total_paise : 0;
 

@@ -37,7 +37,7 @@ beforeAll(async () => {
   // Most tests do each step themselves. The tests of the queue put a real dispatcher here.
   const chosenDispatcher: Dispatcher = {
     queueOrder: (orderId) => dispatcher.queueOrder(orderId),
-    wakeWaitingOrders: () => dispatcher.wakeWaitingOrders(),
+    wakeWaitingOrders: (finishedOrderId) => dispatcher.wakeWaitingOrders(finishedOrderId),
     close: () => dispatcher.close(),
   };
   registerRoutes(
@@ -83,16 +83,16 @@ async function createRiders(count: number, capacity = 2): Promise<Actor[]> {
 const as = (user: Actor) => ({ authorization: `Bearer ${user.token}` });
 
 // An order that is paid and accepted. The restaurant has not finished cooking.
-async function createAcceptedOrder(drop = RESTAURANT): Promise<string> {
+async function createAcceptedOrder(drop = RESTAURANT, kitchen = restaurant): Promise<string> {
   const placed = await app.inject({
     method: 'POST',
     url: '/api/orders',
     headers: { ...as(customer), 'idempotency-key': randomUUID() },
-    payload: { restaurant_id: restaurant.id, items: [{ name: 'Dosa', price: 80, quantity: 1 }], drop },
+    payload: { restaurant_id: kitchen.id, items: [{ name: 'Dosa', price: 80, quantity: 1 }], drop },
   });
   const orderId: string = placed.json().id;
   await pool.query('INSERT INTO payments (event_id, order_id, amount_paise) VALUES ($1::uuid::text, $1, 8000)', [orderId]);
-  await setStatus(orderId, 'ACCEPTED', restaurant);
+  await setStatus(orderId, 'ACCEPTED', kitchen);
   return orderId;
 }
 
@@ -100,9 +100,9 @@ function setStatus(orderId: string, status: string, user: Actor) {
   return app.inject({ method: 'POST', url: `/api/orders/${orderId}/status`, headers: as(user), payload: { status } });
 }
 
-async function createReadyOrder(drop = RESTAURANT): Promise<string> {
-  const orderId = await createAcceptedOrder(drop);
-  expect((await setStatus(orderId, 'READY', restaurant)).statusCode).toBe(200);
+async function createReadyOrder(drop = RESTAURANT, kitchen = restaurant): Promise<string> {
+  const orderId = await createAcceptedOrder(drop, kitchen);
+  expect((await setStatus(orderId, 'READY', kitchen)).statusCode).toBe(200);
   return orderId;
 }
 
@@ -427,6 +427,89 @@ test('orders waiting outside the area are no surge', async () => {
   await expectOffered(await createReadyOrder(north(-1)), nearest);
 });
 
+// Restaurants and riders who signed up on the web page, at the same place as the test users.
+const signUp = (user: Actor) => pool.query('UPDATE users SET signed_up = true WHERE id = $1', [user.id]);
+
+async function createSignedUpKitchen(): Promise<Actor> {
+  const [kitchen] = (await createActors({ restaurants: 1 })).restaurants as [Actor];
+  await signUp(kitchen);
+  await pool.query("INSERT INTO dishes VALUES ($1, 1, 'Dosa', 8000)", [kitchen.id]);
+  return kitchen;
+}
+
+test('riders who signed up never get orders of test restaurants, and test riders never those of the others', async () => {
+  const [stranger, tester] = (await createRiders(2)) as [Actor, Actor];
+  await signUp(stranger); // the nearest one
+  const kitchen = await createSignedUpKitchen();
+  const testOrder = await createReadyOrder();
+  const kitchenOrder = await createReadyOrder(RESTAURANT, kitchen);
+  await expectOffered(testOrder, tester);
+  await expectOffered(kitchenOrder, stranger);
+  expect(await listOffers(tester)).toHaveLength(1);
+});
+
+test('an order waits when only riders of the other kind are near', async () => {
+  const [rider] = (await createRiders(1)) as [Actor];
+  const kitchenOrder = await createReadyOrder(RESTAURANT, await createSignedUpKitchen());
+  expect(await dispatchOrder(pool, redis, kitchenOrder)).toBe(10_000);
+  await signUp(rider);
+  expect(await dispatchOrder(pool, redis, await createReadyOrder())).toBe(10_000);
+  expect(await listOffers(rider)).toEqual([]);
+  await expectOffered(kitchenOrder, rider);
+});
+
+test('riders and waiting orders of people who signed up do not change what counts as a surge for test orders', async () => {
+  const { busy, nearest } = await createBusyAndNearestRider();
+  const kitchen = await createSignedUpKitchen();
+  for (let count = 0; count < 3; count++) await createReadyOrder(RESTAURANT, kitchen);
+  const calm = await createReadyOrder(north(-1));
+  await expectOffered(calm, nearest); // three orders wait, but not for these riders
+  await cancelAsAdmin(calm);
+
+  const [stranger] = (await createRiders(1)) as [Actor];
+  await signUp(stranger); // free, but not for these orders
+  const [first, second] = [await createReadyOrder(north(-1)), await createReadyOrder(north(-1))];
+  await expectOffered(first, busy);
+  await expectOffered(second, nearest);
+});
+
+const placeHoursAgo = (orderId: string, hours: number) =>
+  pool.query('UPDATE orders SET created_at = now() - make_interval(hours => $2) WHERE id = $1', [orderId, hours]);
+
+test('for restaurants who signed up the search ends after two hours, for test restaurants never', async () => {
+  const kitchen = await createSignedUpKitchen();
+  const forgotten = await createReadyOrder(RESTAURANT, kitchen);
+  const [stranger, tester] = (await createRiders(2)) as [Actor, Actor];
+  await signUp(stranger);
+  await placeHoursAgo(forgotten, 3);
+  expect(await dispatchOrder(pool, redis, forgotten)).toBeNull();
+  expect(await listOffers(stranger)).toEqual([]);
+
+  const testOrder = await createReadyOrder();
+  await placeHoursAgo(testOrder, 300);
+  await expectOffered(testOrder, tester);
+});
+
+test('when the search ends while an offer is open, the rider can still accept it, or gets the place back', async () => {
+  const kitchen = await createSignedUpKitchen();
+  const [rider] = (await createRiders(1)) as [Actor];
+  await signUp(rider);
+  const [accepted, ignored] = [await createReadyOrder(RESTAURANT, kitchen), await createReadyOrder(RESTAURANT, kitchen)];
+  for (const orderId of [accepted, ignored]) {
+    await expectOffered(orderId, rider);
+    await placeHoursAgo(orderId, 3);
+    expect(await dispatchOrder(pool, redis, orderId)).toBeGreaterThan(29_000);
+  }
+  const offer = (await listOffers(rider)).find(({ order_id }) => order_id === accepted)!;
+  expect((await accept(rider, offer.offer_id)).statusCode).toBe(200);
+
+  await letOfferExpire(ignored);
+  expect(await dispatchOrder(pool, redis, ignored)).toBe(0); // look again at once
+  expect(await dispatchOrder(pool, redis, ignored)).toBeNull();
+  expect(await loadOf(rider)).toBe(1);
+  await expectNoViolations();
+});
+
 // From here on, the real queue and its worker do the work.
 async function withDispatcher(work: () => Promise<void>, refillEveryMs?: number, dispatcherPool = pool): Promise<void> {
   dispatcher = startDispatcher(dispatcherPool, redis, app.log, refillEveryMs);
@@ -473,6 +556,25 @@ test('a delivered order frees a place for a waiting order at once, also when old
     await setStatus(first, 'PICKED_UP', rider);
     await setStatus(first, 'DELIVERED', rider);
     await expect.poll(() => listOffers(rider), { timeout: 3_000 }).toHaveLength(1);
+  });
+});
+
+test('older orders of people who signed up do not hold up a waiting test order when a place becomes free', async () => {
+  const kitchen = await createSignedUpKitchen();
+  const [rider] = (await createRiders(1, 1)) as [Actor];
+  await withDispatcher(async () => {
+    const first = await createReadyOrder();
+    await expect.poll(() => listOffers(rider)).toHaveLength(1);
+    await accept(rider, (await listOffers(rider))[0]!.offer_id);
+    const older = await Promise.all(Array.from({ length: 8 }, () => createReadyOrder(RESTAURANT, kitchen)));
+    const waiting = await createReadyOrder();
+    const nextLook = async (orderId: string) => Number(await redis.zscore('dispatch:queue', orderId));
+    for (const orderId of [...older, waiting]) {
+      await expect.poll(() => nextLook(orderId)).toBeGreaterThan(Date.now() + 5_000);
+    }
+    await setStatus(first, 'PICKED_UP', rider);
+    await setStatus(first, 'DELIVERED', rider);
+    await expect.poll(async () => (await listOffers(rider)).map(({ order_id }) => order_id), { timeout: 3_000 }).toEqual([waiting]);
   });
 });
 

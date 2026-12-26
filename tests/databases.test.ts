@@ -54,6 +54,7 @@ test('migrations are safe to repeat and to start twice at once', async () => {
     '006_payments.sql',
     '007_offers.sql',
     '008_open_offers_by_rider.sql',
+    '009_accounts.sql',
   ]);
 });
 
@@ -75,6 +76,43 @@ test('migration 008 and a running copy of the app never wait for each other in a
     await app.query("UPDATE offers SET status = 'ACCEPTED'");
     await app.query('COMMIT');
     expect(await migration).toBe('done');
+  } finally {
+    app.release(true);
+    await rm(folder, { recursive: true });
+  }
+});
+
+test('migration 009 and a running copy of the app that places an order never wait for each other in a circle', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'migrations-'));
+  const app = await pool.connect();
+  try {
+    for (const fileName of (await readdir('migrations')).filter((name) => name < '009')) {
+      await copyFile(join('migrations', fileName), join(folder, fileName));
+    }
+    await migrate(database.url, pathToFileURL(folder + sep));
+    const { rows } = await pool.query("INSERT INTO users (role) VALUES ('restaurant') RETURNING id");
+    const id = rows[0].id;
+    await pool.query('INSERT INTO restaurants VALUES ($1, 12.97, 77.59)', [id]);
+
+    // A new order first locks orders, and only its history row reaches users. The migration starts between the two.
+    await app.query('BEGIN');
+    await app.query('LOCK TABLE orders IN ROW EXCLUSIVE MODE');
+    const migration = migrate(database.url).then(() => 'done', (error: Error) => error.message);
+    const waitingForLock = async () => (await pool.query('SELECT FROM pg_locks WHERE NOT granted')).rowCount;
+    await expect.poll(waitingForLock).toBeGreaterThan(0);
+    await app.query(
+      `WITH placed AS (
+         INSERT INTO orders (customer_id, restaurant_id, total_paise, drop_lat, drop_lng, idempotency_key, request_hash)
+         VALUES ($1, $1, 100, 0, 0, 'key', 'hash') RETURNING id
+       )
+       INSERT INTO order_events (order_id, status, actor_id) SELECT id, 'PLACED', $1 FROM placed`,
+      [id],
+    );
+    await app.query('COMMIT');
+    expect(await migration).toBe('done');
+    expect((await pool.query('SELECT signed_up, name, waits_for_email, waits_for_approval FROM users')).rows).toEqual([
+      { signed_up: false, name: null, waits_for_email: false, waits_for_approval: false },
+    ]);
   } finally {
     app.release(true);
     await rm(folder, { recursive: true });

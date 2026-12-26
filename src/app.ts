@@ -5,7 +5,9 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
+import { accountRoutes } from './auth/account-routes.ts';
 import { registerAuth } from './auth/auth.ts';
+import { createLinkSender } from './auth/email-links.ts';
 import type { Config } from './config.ts';
 import type { Dispatcher } from './dispatch/dispatcher.ts';
 import { offerRoutes } from './dispatch/offer-routes.ts';
@@ -16,6 +18,7 @@ import { loginRoutes } from './auth/login.ts';
 import { orderRoutes } from './orders/order-routes.ts';
 import { mockProviderRoutes } from './payments/mock-provider.ts';
 import { paymentRoutes } from './payments/payment-routes.ts';
+import { restaurantRoutes } from './restaurants/restaurant-routes.ts';
 import { riderLocationRoutes } from './riders/rider-location-routes.ts';
 import { supportRoutes } from './support/support-routes.ts';
 import { trackRoutes } from './tracking/track-routes.ts';
@@ -63,6 +66,7 @@ export function buildApp(
 function openToWebPage(app: FastifyInstance, webUrl: string): void {
   app.register(cors, {
     origin: new URL(webUrl).origin,
+    methods: ['GET', 'POST', 'PUT'],
     maxAge: REMEMBER_PERMISSION_SECONDS,
   });
   app.get('/', { schema: { hide: true } }, (_request, reply) => reply.redirect(webUrl));
@@ -71,13 +75,19 @@ function openToWebPage(app: FastifyInstance, webUrl: string): void {
 // Adds the routes that need Postgres or Redis. Both connections log through the app, so the app is built first.
 export function registerRoutes(
   app: FastifyInstance,
-  config: Pick<Config, 'EVAL_ENABLED' | 'PAYMENT_WEBHOOK_SECRET' | 'GEMINI_API_KEY'>,
+  config: Pick<
+    Config,
+    'EVAL_ENABLED' | 'PAYMENT_WEBHOOK_SECRET' | 'GEMINI_API_KEY' | 'EMAIL_API_KEY' | 'EMAIL_SENDER' | 'WEB_URL'
+  >,
   pool: Pool,
   redis: Redis,
   dispatcher: Dispatcher,
   tracker: Tracker,
 ): void {
-  app.register(loginRoutes, { pool, redis });
+  const sendLink = createLinkSender(config, pool, app.log);
+  app.register(loginRoutes, { pool, redis, sendLink });
+  app.register(accountRoutes, { pool, redis, sendLink });
+  app.register(restaurantRoutes, { pool, redis });
   app.register(orderRoutes, { pool, redis, dispatcher, tracker });
   app.register(trackRoutes, { pool, tracker });
   app.register(paymentRoutes, { pool, webhookSecret: config.PAYMENT_WEBHOOK_SECRET });

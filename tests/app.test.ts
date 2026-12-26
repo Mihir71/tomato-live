@@ -121,7 +121,7 @@ test('with WEB_URL, / leads to the web page, and only that page may call the API
       },
     });
     expect(permission.statusCode).toBe(204);
-    expect(permission.headers['access-control-allow-methods']).toContain('POST');
+    expect(permission.headers['access-control-allow-methods']).toBe('GET, POST, PUT');
     expect(permission.headers['access-control-allow-headers']).toBe('authorization,idempotency-key,x-signature');
 
     // The page must be able to read errors too.
