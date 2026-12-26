@@ -23,7 +23,8 @@ The live app runs on a free server that sleeps when nobody uses it. The first re
 | G1 Tests for dispatch races | Done | `tests/dispatch.test.ts` |
 | G2 Simulator | Done | `scripts/simulate.ts` |
 | Bonus: rate limiting | Done | `src/shared/rate-limit.ts` |
-| Bonus: two orders on one route, surge-aware assignment | Not built | |
+| Bonus: two orders on one route to one rider | Done | `src/dispatch/shared-route.ts` |
+| Bonus: surge-aware assignment | Done, as a rule for sharing routes: when more orders wait than riders are empty, longer detours are allowed | `src/dispatch/shared-route.ts` |
 
 ## Test accounts
 
@@ -169,6 +170,7 @@ One run against the live app on 25 December 2026, with 100 riders and 300 orders
 - Item prices come from the request, because there are no menus.
 - Refunds are calculated and shown as `refund_due`, but no money is sent.
 - Distances are straight lines, and arrival times use one average speed for every rider.
+- The arrival time does not include the stop at the other customer when a rider carries two orders.
 - An order that a rider has accepted is never given to another rider, even if that rider goes offline. Until pickup, an admin can cancel it.
 - A login token is valid for 7 days and cannot be cancelled earlier.
 - The free AI plan is small, so all users together get 7 AI answers per minute. After that, support answers from the same data without AI.

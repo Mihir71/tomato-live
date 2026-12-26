@@ -412,3 +412,13 @@ No order had two riders and no rider was above capacity. The first run counted 3
 - Three review rounds found bugs that our own happy path never showed. One lost answer made the page say "The server accepted too late. That is a bug!", because it took "no answer" for "no offer". The two must never be mixed up.
 - One of our fixes broke something else: when we made the page go quiet after the delivery, the test buttons went quiet too. Now a test presses them after the delivery.
 - An order that nobody can cancel and no rider takes stays in the queue and slows down other orders. So the page finishes the search even when the visitor leaves.
+
+## Two orders on one route, and surges
+
+**What we built.** When an order is ready, we first look for a rider near the restaurant who is about to pick up another order that fits on the same route. If there is none, the nearest rider is asked, as before. When more orders wait than there are riders without an order, a longer detour is allowed.
+
+**Why it is safe.** The new code only changes the sequence in which riders are asked. The function in Postgres that takes a rider's place did not change, and neither did the locks.
+
+**What we left out.** The arrival time does not count the stop at the other customer. Orders are still handled one by one, not planned together.
+
+**What we learned.** Our first speed test looked good but had tested nothing: the 600 riders it picked had no orders. A result such as "found 0" needs a second look.

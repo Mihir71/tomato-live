@@ -133,6 +133,16 @@ An offer takes one of the rider's places from the moment it is made. So a rider 
 
 **Locks never wait for each other in a circle,** because the order is always locked before a rider, and only one rider at a time.
 
+### Two orders on one route, and surges
+
+The nearest rider is normally asked first. There is one exception: a rider within 2 km of the restaurant who is about to pick up exactly one other order, if both orders fit on one route.
+
+They fit if delivering both is at most **1 km** longer than delivering only the farther one. We compare every sequence of the two restaurants and the two customers, in straight lines.
+
+**In a surge the limit is 3 km.** A surge means that around this restaurant, more orders are waiting than there are riders without an order. Then some riders must carry two orders anyway, so it is better to pair orders that go roughly the same way.
+
+This only changes who is asked first. `make_offer` still takes the locks and checks for a free place, so the rules above stay the same, even if the rider picks up the food at this very moment. A rider who ignored the order goes to the back, like everyone else.
+
 ### The queue
 
 The queue is a sorted set in Redis: the order's id, and when to look at it next. It holds each order at most once. The worker handles up to 20 orders at the same time.
@@ -178,7 +188,7 @@ flowchart LR
 - **Slow clients** skip messages, so they cannot fill the memory.
 - **Every 5 seconds** the message is repeated. This keeps the connection open and shows when a rider has gone silent.
 
-**Arrival time:** the straight-line distance × 1.4, at 20 km/h, plus 2 minutes for the handover. Before a rider has accepted, it adds 5 minutes to find one, and 15 minutes of cooking if the food is not ready. These numbers are estimates. Each time is marked `rough` (no rider yet), `live`, or `stale` (the rider has been silent for 15 seconds). If nobody knows where the rider is, there is no arrival time at all.
+**Arrival time:** the straight-line distance × 1.4, at 20 km/h, plus 2 minutes for the handover. Before a rider has accepted, it adds 5 minutes to find one, and 15 minutes of cooking if the food is not ready. These numbers are estimates. Each time is marked `rough` (no rider yet), `live`, or `stale` (the rider has been silent for 15 seconds). If nobody knows where the rider is, there is no arrival time at all. A stop at another customer on the way is not included.
 
 ## Support
 
@@ -250,7 +260,7 @@ The AI limit is this low because Google's free plan refused us after 8 questions
 | One application instead of several services | Simple to run and to understand, and the modules are already separated | All parts share one processor |
 | Locks and rules in Postgres instead of locks in Redis | The lock and the change belong together. After a crash, Postgres releases the lock, and nothing is half saved | Every offer needs a trip to Postgres |
 | An own small queue instead of a library | The library we tried used too much of the tiny server while idle | We test the code ourselves |
-| Offer to the nearest rider at once, instead of collecting orders and planning them together | An order gets a rider within seconds | Total distance is not the shortest possible |
+| Offer to the nearest rider at once, instead of collecting orders and planning them together | An order gets a rider within seconds | Total distance is not the shortest possible, although [orders on one route](#two-orders-on-one-route-and-surges) are paired |
 | Riders ask for their offers instead of being told | Simple, and nothing is lost when a rider's connection breaks | Every question is a query in Postgres, and an offer is seen only at the next question |
 | An accepted order stays with its rider | Two riders can never be on their way for one order | A person has to step in if the rider disappears |
 | The AI may only pick from our finished sentences | It cannot invent a fact about an order | Answers sound stiff, and the AI can pick a true sentence that does not fit the question |

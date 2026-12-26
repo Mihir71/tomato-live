@@ -108,3 +108,8 @@ A case is closed only when the last column names a passing test.
 | 102 | Page | Another website calls the API from a browser | The browser refuses: only the page in `WEB_URL` is allowed | `tests/app.test.ts` |
 | 103 | Page | Someone pays another customer's order with pretend money, or the test mode is off | Refused | `tests/mock-provider.test.ts` |
 | 104 | Page | A visitor forgets an open demo page | It finishes the order after a minute and then sends nothing | `tests/order-demo.test.ts` in the page's project |
+| 105 | 8 | Second order on the same route, but another rider is nearer | The rider who is about to collect the first order is asked first | `tests/dispatch.test.ts`: a second order on the same route goes to the rider who collects the first, not to the nearest |
+| 106 | 8 | Second order in the other direction | The nearest rider | `tests/dispatch.test.ts`: a second order in the other direction goes to the nearest rider |
+| 107 | 8 | That rider has left with the food, is over 2 km away, or has two orders | The nearest rider | `tests/dispatch.test.ts`: a rider who has left with the food, is too far away or has two orders gets no preference |
+| 108 | 8 | That rider ignores the second order | The nearest rider is next | `tests/dispatch.test.ts`: a rider who ignored the second order is not preferred again |
+| 109 | 8 | More orders wait than there are riders without an order | A detour of up to 3 km instead of 1 km | `tests/dispatch.test.ts`: with more waiting orders than riders without an order, a longer detour is accepted |

@@ -7,12 +7,12 @@ export const SECONDS_TO_ACCEPT = 30;
 
 type OfferStatus = 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'WITHDRAWN' | 'COMPLETED';
 
-// Offers the order to the nearest of these riders who has a free place. The steps are in migrations/007_offers.sql.
+// Offers the order to the first of these riders who has a free place. The steps are in migrations/007_offers.sql.
 // Returns false if none has one, or if the order no longer needs a rider.
-export async function makeOffer(pool: Pool, orderId: string, nearbyRiderIds: string[]): Promise<boolean> {
+export async function makeOffer(pool: Pool, orderId: string, riderIds: string[]): Promise<boolean> {
   const { rows } = await pool.query<{ offered: boolean }>('SELECT make_offer($1, $2, $3) AS offered', [
     orderId,
-    nearbyRiderIds,
+    riderIds,
     SECONDS_TO_ACCEPT,
   ]);
   return rows[0]!.offered;

@@ -83,12 +83,12 @@ async function createRiders(count: number, capacity = 2): Promise<Actor[]> {
 const as = (user: Actor) => ({ authorization: `Bearer ${user.token}` });
 
 // An order that is paid and accepted. The restaurant has not finished cooking.
-async function createAcceptedOrder(): Promise<string> {
+async function createAcceptedOrder(drop = RESTAURANT): Promise<string> {
   const placed = await app.inject({
     method: 'POST',
     url: '/api/orders',
     headers: { ...as(customer), 'idempotency-key': randomUUID() },
-    payload: { restaurant_id: restaurant.id, items: [{ name: 'Dosa', price: 80, quantity: 1 }], drop: RESTAURANT },
+    payload: { restaurant_id: restaurant.id, items: [{ name: 'Dosa', price: 80, quantity: 1 }], drop },
   });
   const orderId: string = placed.json().id;
   await pool.query('INSERT INTO payments (event_id, order_id, amount_paise) VALUES ($1::uuid::text, $1, 8000)', [orderId]);
@@ -100,8 +100,8 @@ function setStatus(orderId: string, status: string, user: Actor) {
   return app.inject({ method: 'POST', url: `/api/orders/${orderId}/status`, headers: as(user), payload: { status } });
 }
 
-async function createReadyOrder(): Promise<string> {
-  const orderId = await createAcceptedOrder();
+async function createReadyOrder(drop = RESTAURANT): Promise<string> {
+  const orderId = await createAcceptedOrder(drop);
   expect((await setStatus(orderId, 'READY', restaurant)).statusCode).toBe(200);
   return orderId;
 }
@@ -267,7 +267,7 @@ test('many workers on one order make one offer', async () => {
 
 test('many orders at once never fill a rider above capacity', async () => {
   const riders = await createRiders(3);
-  const orderIds = await Promise.all(Array.from({ length: 20 }, createReadyOrder));
+  const orderIds = await Promise.all(Array.from({ length: 20 }, () => createReadyOrder()));
   await Promise.all(orderIds.map((orderId) => dispatchOrder(pool, redis, orderId)));
   expect(await Promise.all(riders.map(loadOf))).toEqual([2, 2, 2]);
   await expectNoViolations();
@@ -329,6 +329,76 @@ test('the database itself refuses a second open offer for one order', async () =
   await expect(
     pool.query('INSERT INTO offers (order_id, rider_id, expires_at) VALUES ($1, $2, now())', [orderId, otherRider.id]),
   ).rejects.toThrow(/offers_one_open_per_order/);
+});
+
+// Two orders on one route. One hundredth of a degree of latitude is 1.1 km.
+const north = (hundredths: number) => ({ ...RESTAURANT, lat: RESTAURANT.lat + hundredths / 100 });
+
+// A rider who has accepted an order to a customer 3.3 km north, and now waits 1.1 km from the restaurant.
+// Someone without an order stands right at the restaurant.
+async function createBusyAndNearestRider(capacity = 2) {
+  const [busy] = (await createRiders(1, capacity)) as [Actor];
+  const firstOrderId = await createReadyOrder(north(3));
+  await dispatchOrder(pool, redis, firstOrderId);
+  await accept(busy, (await listOffers(busy))[0]!.offer_id);
+  await saveRiderLocation(redis, busy.id, north(1));
+  const [nearest] = (await createRiders(1)) as [Actor];
+  return { busy, nearest, firstOrderId };
+}
+
+async function expectOffered(orderId: string, rider: Actor): Promise<void> {
+  await dispatchOrder(pool, redis, orderId);
+  expect(await listOffers(rider)).toContainEqual({ offer_id: expect.any(String), order_id: orderId });
+  await expectNoViolations();
+}
+
+test('a second order on the same route goes to the rider who collects the first, not to the nearest', async () => {
+  const { busy } = await createBusyAndNearestRider();
+  const orderId = await createReadyOrder(north(4));
+  await expectOffered(orderId, busy);
+  expect((await accept(busy, (await listOffers(busy))[0]!.offer_id)).statusCode).toBe(200);
+  expect(await loadOf(busy)).toBe(2);
+});
+
+test('a second order in the other direction goes to the nearest rider', async () => {
+  const { nearest } = await createBusyAndNearestRider();
+  await expectOffered(await createReadyOrder(north(-3)), nearest);
+});
+
+test('a rider who has left with the food, is too far away or has two orders gets no preference', async () => {
+  const left = await createBusyAndNearestRider();
+  await setStatus(left.firstOrderId, 'PICKED_UP', left.busy);
+  await expectOffered(await createReadyOrder(north(3)), left.nearest);
+
+  await redis.flushdb();
+  const far = await createBusyAndNearestRider();
+  await saveRiderLocation(redis, far.busy.id, north(2)); // 2.2 km from the restaurant
+  await expectOffered(await createReadyOrder(north(3)), far.nearest);
+
+  await redis.flushdb();
+  const full = await createBusyAndNearestRider(3);
+  await expectOffered(await createReadyOrder(north(3)), full.busy);
+  await expectOffered(await createReadyOrder(north(3)), full.nearest);
+});
+
+test('a rider who ignored the second order is not preferred again', async () => {
+  const { busy, nearest } = await createBusyAndNearestRider();
+  const orderId = await createReadyOrder(north(3));
+  await expectOffered(orderId, busy);
+  await letOfferExpire(orderId);
+  await expectOffered(orderId, nearest);
+});
+
+test('with more waiting orders than riders without an order, a longer detour is accepted', async () => {
+  const { busy, nearest } = await createBusyAndNearestRider();
+  // 1.1 km the other way: delivering both makes the ride 2.2 km longer.
+  const calm = await createReadyOrder(north(-1));
+  await expectOffered(calm, nearest);
+  await cancelAsAdmin(calm);
+
+  const [first, second] = [await createReadyOrder(north(-1)), await createReadyOrder(north(-1))];
+  await expectOffered(first, busy);
+  await expectOffered(second, nearest);
 });
 
 // From here on, the real queue and its worker do the work.
