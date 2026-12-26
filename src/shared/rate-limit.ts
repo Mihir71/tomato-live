@@ -45,7 +45,8 @@ async function refuseTooMany(
   caller: string,
   maxPerMinute: number,
 ): Promise<void> {
-  const secondsToWait = await countAndGetSecondsToWait(redis, `${request.routeOptions.url}:${caller}`, maxPerMinute);
+  const counterName = `${request.method} ${request.routeOptions.url}:${caller}`;
+  const secondsToWait = await countAndGetSecondsToWait(redis, counterName, maxPerMinute);
   if (secondsToWait === 0) return;
   reply.header('retry-after', secondsToWait);
   throw new AppError(429, 'TOO_MANY_REQUESTS', `Too many requests, try again in ${secondsToWait} seconds`);

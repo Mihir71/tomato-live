@@ -67,6 +67,25 @@ async function send(copy: FastifyInstance, request: InjectOptions, times: number
   return responses.map((response) => response.statusCode);
 }
 
+test.each<[string, InjectOptions, Role | undefined, number]>([
+  ['the list of restaurants', { method: 'GET', url: '/api/restaurants' }, undefined, 60],
+  ['one restaurant', { method: 'GET', url: `/api/restaurants/${randomUUID()}` }, undefined, 60],
+  ['menus', { method: 'PUT', url: `/api/restaurants/${randomUUID()}/menu`, payload: {} }, 'restaurant', 20],
+  ['lists of own orders', { method: 'GET', url: '/api/orders' }, 'rider', 60],
+  ['accounts waiting for approval', { method: 'GET', url: '/api/admin/accounts' }, 'admin', 60],
+  ['approvals', { method: 'POST', url: `/api/admin/accounts/${randomUUID()}/approve` }, 'admin', 60],
+])('%s are limited', async (_name, request, role, limit) => {
+  const headers = role && as(role);
+  const responses = await Promise.all(Array.from({ length: limit + 3 }, () => app.inject({ ...request, headers })));
+  expect(responses.filter(({ statusCode }) => statusCode === 429)).toHaveLength(3);
+});
+
+test('reading the list of orders does not use up the new orders of a customer', async () => {
+  const headers = as('customer');
+  await Promise.all(Array.from({ length: 60 }, () => app.inject({ url: '/api/orders', headers })));
+  expect(await send(app, { url: '/api/orders', headers }, 300)).not.toContain(429);
+});
+
 // Empty requests are refused with 400, but they are counted like all others.
 test.each<[string, string, Role | undefined, number]>([
   ['login', '/api/auth/login', undefined, 10],

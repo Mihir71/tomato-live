@@ -424,3 +424,16 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **What we learned.** Our first speed test looked good but had tested nothing: the 600 riders it picked had no orders. A result such as "found 0" needs a second look.
 
 **A review found a serious mistake.** The database change first built a new index and then dropped an old one. While the old copy of the app was assigning riders, the two could wait for each other. Postgres then cancelled the change, and the new version could not start. Dropping the old index first takes the strongest lock at the beginning. After that, 72 of 72 upgrades under heavy traffic worked. Tests on a quiet database never show this.
+
+## Accounts
+
+**What we built.** Customers, restaurants and riders can sign up. With an email service they confirm their address, and can choose a new password when they forgot the old one. An admin approves restaurants and riders. Restaurants write a menu, and everyone can list their own orders. The page has a screen for each role.
+
+**The biggest danger was our own live server.** Automatic tests create riders and restaurants on it. A stranger who signs up as a rider next to a test restaurant would have received its orders, and might never answer. So people who signed up and test users now live in two separate worlds.
+
+**How we kept the change small.** All new checks are at the login. Whoever has not confirmed or is not approved gets no token, so the routes for orders, offers and tracking did not change.
+
+**What we learned**
+- Forgotten orders must not cost anything. We wanted the search for a rider to end after 2 hours, but at first that forgot a rider who still had an open offer: the place would have stayed taken forever.
+- The limit for new orders and the limit for the new list of orders shared one counter, because the counter knew only the address and not the method. Reading the list would have used up new orders. A test found it.
+- The database change follows the lesson from last time: it takes its locks in the same sequence as the running app, and a test proves it.

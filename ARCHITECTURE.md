@@ -22,17 +22,20 @@ flowchart LR
   postgres[(Postgres:<br/>orders, offers, payments)]
   redis[(Redis:<br/>positions, queue,<br/>messages, counters)]
   gemini[Google Gemini]
+  email[Email service]
 
   people <--> app
   provider -- signed webhook --> app
   app <--> postgres
   app <--> redis
   app -- support questions --> gemini
+  app -- links for accounts --> email
 ```
 
 | Module | Job |
 |---|---|
-| `src/auth` | Login, tokens and roles |
+| `src/auth` | Accounts, login, tokens and roles |
+| `src/restaurants` | Menus |
 | `src/orders` | Creating orders and changing their status |
 | `src/payments` | The signed payment webhook |
 | `src/riders` | Rider positions and the search for the nearest riders |
@@ -52,6 +55,8 @@ erDiagram
   users ||--o| restaurants : "is a"
   users ||--o{ orders : places
   restaurants ||--o{ orders : prepares
+  restaurants ||--o{ dishes : "has on the menu"
+  users ||--o{ email_links : "confirms with"
   riders |o--o{ orders : delivers
   orders ||--|{ order_items : contains
   orders ||--|{ order_events : "has a history of"
@@ -62,7 +67,9 @@ erDiagram
 
 | Table | What to know |
 |---|---|
-| `users` | The role is customer, restaurant, rider or admin |
+| `users` | The role is customer, restaurant, rider or admin. `signed_up` is true for people who created their own account |
+| `email_links` | At most one open link of each kind for each user, and only as a hash |
+| `dishes` | The menu of a restaurant |
 | `riders` | `load` can never be below 0 or above `capacity` |
 | `restaurants` | A position on the map |
 | `orders` | One order for each customer and idempotency key |
@@ -92,6 +99,34 @@ stateDiagram-v2
 - **Every change locks the order first.** A second change waits, then sees the new status and gets error 409 if it is no longer allowed.
 - **Creating an order twice is safe.** The database allows each idempotency key once per customer. Of 50 equal requests at the same moment, one saves the order and the others return it. The same key with a different order gives error 422.
 - **Payments:** the signature covers the exact bytes of the message and is valid for 5 minutes. An event that arrives again is not saved again. The amount must equal the total of the order. A paid order stays `PLACED` until the restaurant accepts it.
+
+## Accounts
+
+```mermaid
+flowchart LR
+  signup[Sign up] --> email{Can the server<br/>send emails?}
+  email -- yes --> link[Open the link<br/>in the email]
+  email -- no --> role
+  link --> role{Restaurant<br/>or rider?}
+  role -- yes --> admin[An admin approves]
+  role -- no --> login[Log in]
+  admin --> login
+```
+
+- **Only the login gives a token, so only the login checks these steps.** Someone who has not finished them has no token, and no other route has to know about them.
+- **Links:** a link holds 32 random bytes, and the database holds only their SHA-256 hash. It works once: using it deletes it in the same statement that changes the account. A link to confirm works for a day, a link for a new password for an hour. Each user gets at most one email of each kind in 5 minutes.
+- **A forgotten password** gets the same answer whether or not the account exists. The email is sent after the answer, so the time of the answer reveals nothing either.
+- **Without an email service** the application still works: nobody has to confirm, and a forgotten password cannot be changed.
+
+### Two worlds
+
+The live server is open for automatic tests, and people can sign up on it at the same time. They must not disturb each other. So orders of restaurants who signed up go only to riders who signed up, and orders of test restaurants only to test riders. Dispatch, surges and the search for waiting orders all count only their own world. One view in the database, `orders_to_dispatch`, says which orders need a rider and which world they belong to.
+
+There is one difference between the two. Someone who tries the page often leaves an order behind, and the worker would look for a rider forever. So for restaurants who signed up, the search ends 2 hours after the order was placed. An offer that is still open then runs out normally.
+
+### Menus
+
+The customer's app sends the name and price of every item. For restaurants who signed up, each must be on the menu at that price, or the order gets error 422. The check is in the same transaction as the order, after the check for a repeated request. So a customer who repeats an order gets it back, even if the menu has changed meanwhile.
 
 ## Dispatch
 
@@ -217,7 +252,8 @@ We send no names, ids, tokens or positions to the AI. The question itself is sen
 
 ## Security
 
-- Passwords are stored as scrypt hashes. A wrong email and a wrong password get the same answer.
+- Passwords are stored as scrypt hashes. A wrong email and a wrong password get the same answer. That an email is not confirmed is told only to someone with the right password.
+- Nobody can sign up as an admin. The list of accounts for approval shows names, but no email addresses, because the password of the test admin is public.
 - Every route that needs a login checks the role first, and then whether the person belongs to the order.
 - Unexpected errors are logged, and the caller only reads "Something went wrong".
 - The live demo is open on purpose, so that it can be tested. `POST /api/eval/actors` gives customer, restaurant and rider tokens to anyone, and `POST /api/eval/pay` lets a customer pay their own order with pretend money. The server signs that payment itself, so the secret never reaches a browser. The README lists test accounts, and one is an admin, who can read every order and cancel it until pickup. A real service must never set `EVAL_ENABLED` or `DEMO_PASSWORD`.
@@ -225,7 +261,9 @@ We send no names, ids, tokens or positions to the AI. The question itself is sen
 
 | Limit per minute | |
 |---|---|
-| Logins from one internet address | 10 |
+| Logins from one internet address, and the same for sign-ups, forgotten passwords and used links | 10 each |
+| Lists of restaurants from one internet address, and lists of orders of one person | 60 each |
+| Menu changes of one restaurant | 20 |
 | Calls to create test users from one internet address | 30 |
 | New orders of one customer | 300 |
 | Positions of one rider | 120 |
@@ -244,6 +282,7 @@ The AI limit is this low because Google's free plan refused us after 8 questions
 | The application crashes during dispatch | The order comes up again after 10 seconds |
 | A rider accepts an order and disappears | The order stays with this rider. Its arrival time is marked `stale`, and can disappear once the rider is offline. The order appears in the list of late orders when its step is over the limit. An admin can cancel it until pickup |
 | The AI is slow, down or wrong | The customer gets the same facts without AI |
+| The email service is down | The account exists. Logging in sends a new link, at the earliest 5 minutes after the first |
 | A new version goes live | The old one finishes its running requests, and live streams end. The customer's app has to connect again |
 
 ## Deployment
@@ -265,7 +304,8 @@ The AI limit is this low because Google's free plan refused us after 8 questions
 | An accepted order stays with its rider | Two riders can never be on their way for one order | A person has to step in if the rider disappears |
 | The AI may only pick from our finished sentences | It cannot invent a fact about an order | Answers sound stiff, and the AI can pick a true sentence that does not fit the question |
 | Search by straight line | Fast, and needs no map service | A rider across a river looks near |
-| Tokens are checked without the database | No extra query on every request | A token cannot be cancelled before its 7 days are over |
+| Tokens are checked without the database | No extra query on every request | A token cannot be cancelled before its 7 days are over, not even with a new password |
+| Two worlds in one database instead of a second server | One free server and one database are enough | Every search for riders has to compare one more column |
 | One rate counter per minute | One trip to Redis, shared by all copies | A double burst is possible when the minute changes |
 
 ## What would change for a bigger city

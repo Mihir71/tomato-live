@@ -2,7 +2,7 @@
 
 The backend of a food delivery service. When food is ready, it finds the nearest free rider within seconds, and customers follow their order live with an arrival time.
 
-- **Try it:** https://mihir71.github.io/tomato-live-web/ is a page where you order dinner, follow the rider on a map, and try to break the server ([its code](https://github.com/Mihir71/tomato-live-web))
+- **Try it:** https://mihir71.github.io/tomato-live-web/ is a page where you order dinner, follow the rider on a map, and try to break the server ([its code](https://github.com/Mihir71/tomato-live-web)). You can also sign up there as a customer, a restaurant or a rider
 - **Live app:** https://tomato-live-45aq.onrender.com, which opens the same page
 - **API documentation:** https://tomato-live-45aq.onrender.com/docs
 - **How it works and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
@@ -24,6 +24,8 @@ The live app runs on a free server that sleeps when nobody uses it. The first re
 | G2 Simulator | Done | `scripts/simulate.ts` |
 | Bonus: rate limiting | Done | `src/shared/rate-limit.ts` |
 | Bonus: two orders on one route to one rider | Done | `src/dispatch/shared-route.ts` |
+| Extra: accounts for customers, restaurants and riders, with email links and approval | Done. Emails need a key for the email service | `src/auth` |
+| Extra: menus, and lists of your own orders | Done | `src/restaurants`, `src/orders` |
 | Bonus: surge-aware assignment | Done, as a rule for sharing routes: when more orders wait than riders are empty, longer detours are allowed | `src/dispatch/shared-route.ts` |
 
 ## Test accounts
@@ -36,8 +38,21 @@ The live app runs on a free server that sleeps when nobody uses it. The first re
 | Restaurant | `restaurant@tomato.test` |
 | Rider | `rider@tomato.test` |
 | Admin | `admin@tomato.test` |
+| Restaurant with a menu, for customers of the page | `kitchen@tomato.test` |
+| Rider for restaurants who signed up | `scooter@tomato.test` |
 
 Password on the live app: `ADD-THE-DEMO-PASSWORD-HERE`. On your own computer it is `DEMO_PASSWORD` in `.env`.
+
+### Play all four sides
+
+The page gives every browser tab its own login. So open it in four tabs:
+
+1. Sign up as a customer, or log in as `customer@tomato.test`, and order at Tomato Kitchen.
+2. Log in as `kitchen@tomato.test`, accept the order and say when the food is ready.
+3. Log in as `scooter@tomato.test`, switch on "Take orders", accept the offer and deliver it.
+4. Log in as `admin@tomato.test` to approve restaurants and riders who signed up.
+
+**Test users and people who signed up never mix.** Riders who signed up get only orders of restaurants who signed up, and riders from `POST /api/eval/actors` only those of test restaurants. So nobody on the page can take an order out of an automatic test.
 
 ## Run it on your computer
 
@@ -74,8 +89,9 @@ All settings are environment variables. The app checks them when it starts and s
 | `PAYMENT_WEBHOOK_SECRET` | Yes | Shared with the payment provider, at least 16 characters |
 | `PORT` | No | 3000 if not set |
 | `EVAL_ENABLED` | No | `true` turns on `POST /api/eval/actors`, which creates test users and gives their tokens to anyone, without a login, and `POST /api/eval/pay`, which pays an order with pretend money. A real service must leave it off |
-| `DEMO_PASSWORD` | No | Creates the four test accounts with this password |
+| `DEMO_PASSWORD` | No | Creates the six test accounts with this password |
 | `WEB_URL` | No | Address of the demo page. `/` then opens it, and browsers let that page call the API |
+| `EMAIL_API_KEY`, `EMAIL_SENDER` | No | API key and sender address from [Brevo](https://www.brevo.com). They work only together with `WEB_URL`. Without them the app sends no emails, and nobody has to confirm an address |
 | `GEMINI_API_KEY` | No | Key for Google Gemini. Without it, support answers without AI |
 
 ## API
@@ -85,6 +101,14 @@ Everything is described in `/docs`. The most important addresses:
 | Address | Who | What |
 |---|---|---|
 | `POST /api/auth/login` | Everyone | Get a token |
+| `POST /api/auth/signup` | Everyone | Create an account for a customer, a restaurant or a rider |
+| `POST /api/auth/confirm-email` | Everyone with the link | Confirm an email address |
+| `POST /api/auth/forgot-password`, then `/reset-password` | Everyone | Choose a new password |
+| `GET /api/admin/accounts` | Admin | List restaurants and riders who wait for approval |
+| `POST /api/admin/accounts/:id/approve` | Admin | Let one of them log in |
+| `GET /api/restaurants` | Everyone | List restaurants who signed up, with their menus |
+| `PUT /api/restaurants/:id/menu` | The restaurant | Replace the menu |
+| `GET /api/orders` | Customer, restaurant, rider | List your own orders. Riders see the ones they are delivering |
 | `POST /api/orders` | Customer | Place an order, with an `Idempotency-Key` header |
 | `GET /api/orders/:id` | People of the order, admin | Read an order |
 | `POST /api/orders/:id/status` | Depends on the status | Move an order on, or cancel it |
@@ -167,12 +191,15 @@ One run against the live app on 25 December 2026, with 100 riders and 300 orders
 
 ## Known limits
 
-- Item prices come from the request, because there are no menus.
+- Test restaurants have no menu, so the prices of their orders come from the request. At restaurants who signed up, name and price must match the menu.
+- If no rider takes an order of a restaurant who signed up within 2 hours, the search ends. Only an admin can then cancel the order.
+- Signing up says if an email already has an account. Without that, people would wait for an email that never comes.
+- Names of restaurants are public. An admin can approve accounts, but not block them later.
 - Refunds are calculated and shown as `refund_due`, but no money is sent.
 - Distances are straight lines, and arrival times use one average speed for every rider.
 - The arrival time does not include the stop at the other customer when a rider carries two orders.
 - An order that a rider has accepted is never given to another rider, even if that rider goes offline. Until pickup, an admin can cancel it.
-- A login token is valid for 7 days and cannot be cancelled earlier.
+- A login token is valid for 7 days and cannot be cancelled earlier, not even with a new password.
 - The free AI plan is small, so all users together get 7 AI answers per minute. After that, support answers from the same data without AI.
 
 ## More

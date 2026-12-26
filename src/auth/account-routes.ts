@@ -19,6 +19,7 @@ import { hashPassword } from './passwords.ts';
 
 // Hashing a password is slow on purpose, and emails can annoy strangers.
 const CALLS_PER_MINUTE = 10;
+const ADMIN_CALLS_PER_MINUTE = 60;
 
 // What a new person has to do or wait for before they can use their account.
 const nextStepSchema = z.object({ next_step: z.enum(['confirm_email', 'wait_for_approval', 'log_in']) });
@@ -118,7 +119,7 @@ export const accountRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, re
   app.get(
     '/api/admin/accounts',
     {
-      onRequest: requireRole('admin'),
+      onRequest: [requireRole('admin'), limitPerAddress(redis, ADMIN_CALLS_PER_MINUTE)],
       schema: {
         summary: 'List restaurants and riders who wait for approval, the newest first',
         tags: ['Accounts'],
@@ -127,6 +128,7 @@ export const accountRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, re
           200: z.object({ accounts: z.array(waitingAccountSchema) }),
           401: errorResponseSchema,
           403: errorResponseSchema,
+          429: errorResponseSchema,
         },
       },
     },
@@ -136,7 +138,7 @@ export const accountRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, re
   app.post(
     '/api/admin/accounts/:id/approve',
     {
-      onRequest: requireRole('admin'),
+      onRequest: [requireRole('admin'), limitPerAddress(redis, ADMIN_CALLS_PER_MINUTE)],
       schema: {
         summary: 'Let a restaurant or a rider log in',
         tags: ['Accounts'],
@@ -148,6 +150,7 @@ export const accountRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, re
           401: errorResponseSchema,
           403: errorResponseSchema,
           404: errorResponseSchema,
+          429: errorResponseSchema,
         },
       },
     },
