@@ -64,7 +64,7 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; d
     {
       onRequest: [requireRole('customer', 'restaurant', 'rider'), limitPerUser(redis, ORDER_LISTS_PER_MINUTE)],
       schema: {
-        summary: 'List your own orders, open ones first, then the newest',
+        summary: 'List your own orders, open ones first',
         description: 'At most 50 open and 10 finished ones. Restaurants see only paid orders. Riders see the orders they are delivering now.',
         tags: ['Orders'],
         security: NEEDS_TOKEN,

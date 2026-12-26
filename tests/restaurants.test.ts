@@ -160,7 +160,10 @@ test('open and finished orders never push each other out of the list', async () 
   await saveMenu(MENU);
   const placeOrders = (count: number) =>
     Promise.all(Array.from({ length: count }, async () => (await placeOrder([{ ...MENU[1], quantity: 1 }])).json().id as string));
-  const finish = (ids: string[]) => pool.query("UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)", [ids]);
+  const finish = async (ids: string[]) => {
+    await pool.query("UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)", [ids]);
+    await pool.query("INSERT INTO order_events (order_id, status, actor_id) SELECT unnest($1::uuid[]), 'CANCELLED', $2", [ids, kitchen.id]);
+  };
   const [cooking] = await placeOrders(1);
   const finished = await placeOrders(55);
   await Promise.all([cooking!, ...finished].map(pay));
@@ -171,9 +174,10 @@ test('open and finished orders never push each other out of the list', async () 
     expect(orders[0].id).toBe(cooking);
   }
 
-  const [justFinished] = await placeOrders(1);
+  // The slowest one: placed before all the others, and finished after them.
+  const justFinished = cooking;
   const open = await placeOrders(55);
-  await Promise.all([justFinished!, ...open].map(pay));
+  await Promise.all(open.map(pay));
   await finish([justFinished!]);
   for (const user of [kitchen, customer]) {
     const orders = await listOrders(user);

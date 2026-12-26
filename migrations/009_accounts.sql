@@ -1,6 +1,6 @@
 -- First, because it locks orders. Placing an order also locks orders first and users second. With the same sequence
 -- here, a busy running copy of the app and this migration can never wait for each other.
-CREATE INDEX orders_by_restaurant ON orders (restaurant_id, created_at);
+CREATE INDEX orders_by_restaurant ON orders (restaurant_id);
 
 -- Accounts from the sign-up page. The defaults fit all accounts that existed before.
 ALTER TABLE users

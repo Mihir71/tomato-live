@@ -14,7 +14,8 @@ import { lockOrder } from './lock-order.ts';
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 20;
 
-// The newest ones of each kind. Apart, so many open orders never push out the one that was just delivered,
+// Open orders by the time they were placed, finished ones by the time they finished.
+// Two limits, so many open orders never push out the one that was just delivered,
 // and many finished orders never push out one that is still cooking.
 const MAX_LISTED_OPEN = 50;
 const MAX_LISTED_FINISHED = 10;
@@ -211,18 +212,22 @@ const OWN_ORDERS: Record<Exclude<Role, 'admin'>, string> = {
   rider: "id IN (SELECT order_id FROM offers WHERE rider_id = $1 AND status = 'ACCEPTED')",
 };
 
+const IS_FINISHED = "status IN ('DELIVERED', 'CANCELLED')";
+// Null for open orders.
+const FINISHED_AT = `(SELECT created_at FROM order_events WHERE order_id = orders.id AND order_events.${IS_FINISHED})`;
+
 export async function listOwnOrders(pool: Pool, userId: string, role: Exclude<Role, 'admin'>): Promise<OwnOrder[]> {
   const { rows } = await pool.query<OrderRow & Pick<OwnOrder, 'restaurant'>>(
     `SELECT ${ORDER_COLUMNS}, ${RESTAURANT_OF_ORDER}
      FROM orders
      WHERE id IN (
-       (SELECT id FROM orders WHERE ${OWN_ORDERS[role]} AND status NOT IN ('DELIVERED', 'CANCELLED')
+       (SELECT id FROM orders WHERE ${OWN_ORDERS[role]} AND NOT ${IS_FINISHED}
         ORDER BY created_at DESC LIMIT $2)
        UNION ALL
-       (SELECT id FROM orders WHERE ${OWN_ORDERS[role]} AND status IN ('DELIVERED', 'CANCELLED')
-        ORDER BY created_at DESC LIMIT $3)
+       (SELECT id FROM orders WHERE ${OWN_ORDERS[role]} AND ${IS_FINISHED}
+        ORDER BY ${FINISHED_AT} DESC LIMIT $3)
      )
-     ORDER BY status IN ('DELIVERED', 'CANCELLED'), created_at DESC`,
+     ORDER BY ${IS_FINISHED}, coalesce(${FINISHED_AT}, created_at) DESC`,
     [userId, MAX_LISTED_OPEN, MAX_LISTED_FINISHED],
   );
   return rows.map((row) => ({ ...toOrder(row), restaurant: row.restaurant }));
