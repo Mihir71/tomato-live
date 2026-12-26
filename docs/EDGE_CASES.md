@@ -133,3 +133,4 @@ A case is closed only when the last column names a passing test.
 | 127 | 8 | Reading the list of orders uses up the limit for new orders | Counted separately | `tests/rate-limit.test.ts`: reading the list of orders does not use up the new orders of a customer |
 | 128 | Accounts | Many newer orders while one is cooking, or many open orders when one is delivered | Both stay in the list | `tests/restaurants.test.ts`: open and finished orders never push each other out of the list |
 | 129 | Accounts | An email could not be sent | The next login sends a new link at once | `tests/accounts.test.ts`: after an email that could not be sent, the next login sends a new link at once |
+| 130 | Accounts | Someone asks support about an order after the search for a rider has ended | The answer says so and promises no arrival time | `tests/support.test.ts`: support does not promise a rider when the search for one has ended |

@@ -182,6 +182,24 @@ test.each<[Step | undefined, string]>([
   expect(response.json()).toMatchObject({ answer, source: 'fixed', delay_reason: null });
 });
 
+test('support does not promise a rider when the search for one has ended', async () => {
+  const orderId = await createOrder('READY');
+  const searching = 'The food is ready and we are looking for a rider.';
+  await setTimes(orderId, { READY: 180 });
+  expect((await ask(orderId)).json().answer).toContain(searching); // a test restaurant: the search never ends
+
+  await pool.query('UPDATE users SET signed_up = true WHERE id = $1', [restaurant.id]);
+  expect((await ask(orderId)).json()).toMatchObject({
+    answer: 'The food is ready, but we found no rider and have stopped looking. The order is late because it took long to find a rider.',
+    status: 'READY',
+    eta_minutes: null,
+    delay_reason: 'FINDING_RIDER',
+  });
+
+  await setTimes(orderId, { READY: 60 });
+  expect((await ask(orderId)).json().answer).toContain(searching);
+});
+
 test('a cancelled order is never called late', async () => {
   const orderId = await createOrder();
   await setTimes(orderId, { PLACED: 60 });

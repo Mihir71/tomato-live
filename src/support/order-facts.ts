@@ -23,6 +23,8 @@ const SLOW_STEPS: Record<DelayReason, string> = {
   RIDE_TO_CUSTOMER: 'the ride to the drop address took long',
 };
 
+const SEARCH_HAS_ENDED = 'The food is ready, but we found no rider and have stopped looking.';
+
 // Everything at once, for when nobody picks the sentences that fit the question.
 export function joinAllFacts({ statusSentences, delaySentences }: OrderFacts): string {
   return [...statusSentences, ...delaySentences].join(' ');
@@ -34,17 +36,30 @@ export async function readOrderFacts(
   log: FastifyBaseLogger,
   order: Order,
 ): Promise<OrderFacts> {
-  const [eta, delayReason] = await Promise.all([
-    readEta(pool, redis, log, order),
+  const [searchHasEnded, delayReason] = await Promise.all([
+    hasSearchEnded(pool, order.id),
     order.status === 'CANCELLED' ? null : readDelayReason(pool, order.id),
   ]);
+  // Without a rider, the food will not arrive.
+  const eta = searchHasEnded ? null : await readEta(pool, redis, log, order);
   const etaMinutes = eta && Math.ceil(eta.seconds / 60);
   return {
     etaMinutes,
     delayReason,
-    statusSentences: [statusSentence(order), ...(eta && etaMinutes ? [etaSentence(eta.quality, etaMinutes)] : [])],
+    statusSentences: [searchHasEnded ? SEARCH_HAS_ENDED : statusSentence(order), ...(eta && etaMinutes ? [etaSentence(eta.quality, etaMinutes)] : [])],
     delaySentences: [delaySentence(order, delayReason)],
   };
+}
+
+// True for a ready order that no rider will get any more. One query reads the order and the search together,
+// so an order that a rider accepts at this moment never counts.
+async function hasSearchEnded(pool: Pool, orderId: string): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    `SELECT FROM orders
+     WHERE id = $1 AND status = 'READY' AND rider_id IS NULL AND id NOT IN (SELECT id FROM orders_to_dispatch WHERE id = $1)`,
+    [orderId],
+  );
+  return rowCount === 1;
 }
 
 async function readEta(pool: Pool, redis: Redis, log: FastifyBaseLogger, order: Order): Promise<Eta | null> {
