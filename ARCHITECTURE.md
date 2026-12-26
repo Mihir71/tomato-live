@@ -237,7 +237,7 @@ If the answer has any other word, or the AI fails or needs more than 6 seconds, 
 
 We send no names, ids, tokens or positions to the AI. The question itself is sent as the customer wrote it.
 
-**Delay reasons are rules, not AI.** Every order has six steps with a time limit, which is our own estimate. The reason is the step that is furthest over its limit.
+**Delay reasons are rules, not AI.** Every order has six steps with a time limit, which is our own estimate. The reason is the step that is furthest over its limit. There is one exception: when the search for a rider has ended, support always says that no rider was found.
 
 | Step | Late after |
 |---|---|

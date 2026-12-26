@@ -23,8 +23,13 @@ const SLOW_STEPS: Record<DelayReason, string> = {
   RIDE_TO_CUSTOMER: 'the ride to the drop address took long',
 };
 
-const SEARCH_HAS_ENDED = 'The food is ready, but we found no rider and have stopped looking.';
-const LATE_WITHOUT_RIDER = 'The order is late because we found no rider.';
+// For an order whose search has ended. This reason counts even if an earlier step took longer.
+const NO_RIDER_FOUND: OrderFacts = {
+  etaMinutes: null,
+  delayReason: 'FINDING_RIDER',
+  statusSentences: ['The food is ready, but we found no rider and have stopped looking.'],
+  delaySentences: ['The order is late because we found no rider.'],
+};
 
 // Everything at once, for when nobody picks the sentences that fit the question.
 export function joinAllFacts({ statusSentences, delaySentences }: OrderFacts): string {
@@ -37,18 +42,19 @@ export async function readOrderFacts(
   log: FastifyBaseLogger,
   order: Order,
 ): Promise<OrderFacts> {
-  const searchHasEnded = order.status === 'READY' && order.rider_id === null && (await hasSearchEnded(pool, order.id));
+  if (order.status === 'READY' && order.rider_id === null && (await hasSearchEnded(pool, order.id))) {
+    return NO_RIDER_FOUND;
+  }
   const [eta, delayReason] = await Promise.all([
-    searchHasEnded ? null : readEta(pool, redis, log, order), // without a rider, the food will not arrive
-    // After two hours without a rider, this is the reason that counts, even if an earlier step took longer.
-    searchHasEnded ? ('FINDING_RIDER' as const) : order.status === 'CANCELLED' ? null : readDelayReason(pool, order.id),
+    readEta(pool, redis, log, order),
+    order.status === 'CANCELLED' ? null : readDelayReason(pool, order.id),
   ]);
   const etaMinutes = eta && Math.ceil(eta.seconds / 60);
   return {
     etaMinutes,
     delayReason,
-    statusSentences: [searchHasEnded ? SEARCH_HAS_ENDED : statusSentence(order), ...(eta && etaMinutes ? [etaSentence(eta.quality, etaMinutes)] : [])],
-    delaySentences: [searchHasEnded ? LATE_WITHOUT_RIDER : delaySentence(order, delayReason)],
+    statusSentences: [statusSentence(order), ...(eta && etaMinutes ? [etaSentence(eta.quality, etaMinutes)] : [])],
+    delaySentences: [delaySentence(order, delayReason)],
   };
 }
 
