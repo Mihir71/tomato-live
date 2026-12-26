@@ -2,7 +2,8 @@
 
 The backend of a food delivery service. When food is ready, it finds the nearest free rider within seconds, and customers follow their order live with an arrival time.
 
-- **Live app:** https://tomato-live-45aq.onrender.com
+- **Try it:** https://mihir71.github.io/tomato-live-web/ is a page where you order dinner, follow the rider on a map, and try to break the server ([its code](https://github.com/Mihir71/tomato-live-web))
+- **Live app:** https://tomato-live-45aq.onrender.com, which opens the same page
 - **API documentation:** https://tomato-live-45aq.onrender.com/docs
 - **How it works and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
