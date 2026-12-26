@@ -436,6 +436,6 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **What we learned**
 - Forgotten orders must not cost anything. We wanted the search for a rider to end after 2 hours, but at first that forgot a rider who still had an open offer: the place would have stayed taken forever.
 - The limit for new orders and the limit for the new list of orders shared one counter, because the counter knew only the address and not the method. Reading the list would have used up new orders. A test found it.
-- A list with a limit needs the right sequence. A kitchen saw its newest 50 orders, so 50 newer ones could hide a dish that was still cooking. Now open orders come first, and a kitchen sees only paid ones.
+- A list with a limit needs the right sequence. A kitchen saw its newest 50 orders, so 50 newer ones could hide a dish that was still cooking. Now open and finished orders have their own limits, and a kitchen sees only paid ones.
 - The 2 hours first counted from placing the order. A slow kitchen could then finish a dish that was never offered to anybody. Now they count from the moment the food is ready.
 - The database change follows the lesson from last time: it takes its locks in the same sequence as the running app, and a test proves it.

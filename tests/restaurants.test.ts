@@ -99,6 +99,7 @@ test.each([
   ['a free dish', [{ name: 'Water', price: 0 }]],
   ['a dish without a name', [{ name: ' ', price: 10 }]],
   ['more than 50 dishes', Array.from({ length: 51 }, (_none, index) => ({ name: `Dish ${index}`, price: 10 }))],
+  ['half an emoji in a name', [{ name: 'Dosa \ud83c', price: 10 }]],
   ['no list', 'dosa'],
 ])('a menu with %s gives 400', async (_case, menu) => {
   const response = await saveMenu(menu);
@@ -155,16 +156,29 @@ test('customers and restaurants see only their own orders, the newest first', as
   expect((await app.inject('/api/orders')).statusCode).toBe(401);
 });
 
-test('a list holds at most 50 orders, and newer finished ones never push out an open one', async () => {
+test('open and finished orders never push each other out of the list', async () => {
   await saveMenu(MENU);
-  const open = (await placeOrder([{ ...MENU[0], quantity: 1 }])).json().id;
-  const newer = await Promise.all(Array.from({ length: 55 }, async () => (await placeOrder([{ ...MENU[1], quantity: 1 }])).json().id));
-  for (const id of [open, ...newer]) await pay(id);
-  await pool.query("UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)", [newer]);
+  const placeOrders = (count: number) =>
+    Promise.all(Array.from({ length: count }, async () => (await placeOrder([{ ...MENU[1], quantity: 1 }])).json().id as string));
+  const finish = (ids: string[]) => pool.query("UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)", [ids]);
+  const [cooking] = await placeOrders(1);
+  const finished = await placeOrders(55);
+  await Promise.all([cooking!, ...finished].map(pay));
+  await finish(finished);
   for (const user of [kitchen, customer]) {
     const orders = await listOrders(user);
-    expect(orders).toHaveLength(50);
-    expect(orders[0].id).toBe(open);
+    expect(orders).toHaveLength(1 + 10);
+    expect(orders[0].id).toBe(cooking);
+  }
+
+  const [justFinished] = await placeOrders(1);
+  const open = await placeOrders(55);
+  await Promise.all([justFinished!, ...open].map(pay));
+  await finish([justFinished!]);
+  for (const user of [kitchen, customer]) {
+    const orders = await listOrders(user);
+    expect(orders).toHaveLength(50 + 10);
+    expect(orders[50].id).toBe(justFinished);
   }
 });
 

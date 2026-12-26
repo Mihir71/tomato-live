@@ -7,8 +7,13 @@ const MAX_DISHES = 50;
 // The newest ones, so the list stays short however many restaurants sign up.
 const MAX_LISTED_RESTAURANTS = 100;
 
+// Half an emoji, from a text that was cut in the middle, is not valid JSON for Postgres.
+const dishSchema = pricedItemSchema.extend({
+  name: pricedItemSchema.shape.name.regex(/^\P{Surrogate}*$/u, 'Must not contain half a character'),
+});
+
 export const menuSchema = z
-  .array(pricedItemSchema)
+  .array(dishSchema)
   .max(MAX_DISHES)
   .refine((menu) => new Set(menu.map(({ name }) => name)).size === menu.length, 'Every dish needs its own name');
 
