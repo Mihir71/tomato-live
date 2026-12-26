@@ -41,7 +41,7 @@ The live app runs on a free server that sleeps when nobody uses it. The first re
 | Restaurant with a menu, for customers of the page | `kitchen@tomato.test` |
 | Rider for restaurants who signed up | `scooter@tomato.test` |
 
-Password on the live app: `ADD-THE-DEMO-PASSWORD-HERE`. On your own computer it is `DEMO_PASSWORD` in `.env`.
+Password on the live app: `Tomato@Air@1`. On your own computer it is `DEMO_PASSWORD` in `.env`.
 
 ### Play all four sides
 
