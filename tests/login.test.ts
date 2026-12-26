@@ -140,10 +140,10 @@ test('the test rider and restaurant can be used for orders', async () => {
 });
 
 test('starting again repairs the menu of the kitchen, because everyone knows its password', async () => {
-  const readMenu = async () => (await pool.query('SELECT name, price_paise FROM dishes ORDER BY line_number')).rows;
+  const readMenu = async () => (await pool.query("SELECT menu FROM restaurants WHERE menu <> '[]'")).rows[0].menu;
   const menu = await readMenu();
   expect(menu.length).toBeGreaterThan(0);
-  await pool.query("UPDATE dishes SET name = 'nonsense ' || line_number");
+  await pool.query("UPDATE restaurants SET menu = '[{\"name\":\"nonsense\",\"price_paise\":1}]' WHERE menu <> '[]'");
   await saveDemoAccounts(pool, PASSWORD);
   expect(await readMenu()).toEqual(menu);
 });

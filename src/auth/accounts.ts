@@ -11,7 +11,7 @@ const RIDER_CAPACITY = 2;
 const MAX_LISTED_ACCOUNTS = 50;
 
 // The longest address that email can deliver to. Emails are saved in small letters, so capitals make no difference.
-const emailSchema = z.email().max(254).toLowerCase();
+export const emailSchema = z.email().max(254).toLowerCase();
 export const newPasswordSchema = z.string().min(8).max(200);
 const publicNameSchema = z.string().trim().min(2).max(60).regex(/^[^\0]*$/, 'Must not contain a null character');
 

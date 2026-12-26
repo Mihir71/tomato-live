@@ -5,7 +5,8 @@ import { addRestaurant, addRider } from './accounts.ts';
 import type { Role } from './auth.ts';
 import { hashPassword } from './passwords.ts';
 
-// The accounts listed in the README. Addresses ending in .test can never belong to a real person.
+// The accounts listed in the README. Addresses ending in .test can never belong to a real person, or get an email.
+export const DEMO_EMAIL_ENDING = '@tomato.test';
 // The first four belong to the test users. The kitchen and the scooter are like people who signed up and were approved,
 // so everyone can try the screens of the web page at once. Their orders can never reach the riders of a test.
 const DEMO_ACCOUNTS: { email: string; role: Role; signedUpAs?: string }[] = [

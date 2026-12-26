@@ -14,7 +14,7 @@ import { lockOrder } from './lock-order.ts';
 const MAX_ITEMS = 50;
 const MAX_QUANTITY = 20;
 
-// The newest ones. Enough for a day, and the answer stays small.
+// So the answer stays small. Open orders come first, so finished ones can never push them out.
 const MAX_LISTED_ORDERS = 50;
 
 export const orderStatusSchema = z.enum(['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']);
@@ -64,8 +64,14 @@ export const orderSchema = z.object({
   created_at: z.string(),
 });
 
+// With what the page shows about the restaurant, so it does not have to ask for each one.
+export const ownOrderSchema = orderSchema.extend({
+  restaurant: z.object({ name: z.string().nullable(), location: z.object({ lat: z.number(), lng: z.number() }) }),
+});
+
 type NewOrder = z.infer<typeof newOrderSchema>;
 export type Order = z.infer<typeof orderSchema>;
+type OwnOrder = z.infer<typeof ownOrderSchema>;
 
 type OrderRow = Pick<Order, 'id' | 'status' | 'customer_id' | 'restaurant_id' | 'rider_id'> & {
   total_paise: number;
@@ -180,31 +186,38 @@ export async function changeStatus(pool: Pool, orderId: string, newStatus: NextS
 }
 
 // float8, because pg returns the normal result of sum() as text.
-const SELECT_ORDERS = `
+const selectOrders = (moreColumns = '') => `
   SELECT id, status, customer_id, restaurant_id, rider_id, total_paise, drop_lat, drop_lng, created_at,
          (SELECT coalesce(sum(amount_paise), 0)::float8 FROM payments WHERE order_id = orders.id) AS received_paise,
          (SELECT json_agg(order_items ORDER BY line_number) FROM order_items WHERE order_id = orders.id) AS items
+         ${moreColumns}
   FROM orders`;
 
 export async function readOrder(database: Pool | PoolClient, orderId: string): Promise<Order> {
-  const { rows } = await database.query<OrderRow>(`${SELECT_ORDERS} WHERE id = $1`, [orderId]);
+  const { rows } = await database.query<OrderRow>(`${selectOrders()} WHERE id = $1`, [orderId]);
   if (!rows[0]) throw new AppError(404, 'ORDER_NOT_FOUND', 'This order does not exist');
   return toOrder(rows[0]);
 }
 
+const RESTAURANT_OF_ORDER = `,
+         (SELECT json_build_object('name', name, 'location', json_build_object('lat', lat, 'lng', lng))
+          FROM restaurants JOIN users USING (id) WHERE id = orders.restaurant_id) AS restaurant`;
+
+// Restaurants see only paid orders, because they can do nothing with the others.
 // Riders see what they carry now. Finished orders hold a customer's address, which they no longer need.
 const OWN_ORDERS: Record<Exclude<Role, 'admin'>, string> = {
   customer: 'customer_id = $1',
-  restaurant: 'restaurant_id = $1',
+  restaurant: 'restaurant_id = $1 AND EXISTS (SELECT FROM payments WHERE order_id = orders.id)',
   rider: "id IN (SELECT order_id FROM offers WHERE rider_id = $1 AND status = 'ACCEPTED')",
 };
 
-export async function listOwnOrders(pool: Pool, userId: string, role: Exclude<Role, 'admin'>): Promise<Order[]> {
-  const { rows } = await pool.query<OrderRow>(
-    `${SELECT_ORDERS} WHERE ${OWN_ORDERS[role]} ORDER BY created_at DESC LIMIT $2`,
+export async function listOwnOrders(pool: Pool, userId: string, role: Exclude<Role, 'admin'>): Promise<OwnOrder[]> {
+  const { rows } = await pool.query<OrderRow & Pick<OwnOrder, 'restaurant'>>(
+    `${selectOrders(RESTAURANT_OF_ORDER)} WHERE ${OWN_ORDERS[role]}
+     ORDER BY status IN ('DELIVERED', 'CANCELLED'), created_at DESC LIMIT $2`,
     [userId, MAX_LISTED_ORDERS],
   );
-  return rows.map(toOrder);
+  return rows.map((row) => ({ ...toOrder(row), restaurant: row.restaurant }));
 }
 
 function toOrder(row: OrderRow): Order {

@@ -27,24 +27,23 @@ type RestaurantRow = {
   name: string | null;
   lat: number;
   lng: number;
-  dishes: { name: string; price_paise: number }[] | null;
+  menu: { name: string; price_paise: number }[];
 };
 
 const SELECT_RESTAURANTS = `
-  SELECT restaurants.id, users.name, restaurants.lat, restaurants.lng,
-         (SELECT json_agg(dishes ORDER BY line_number) FROM dishes WHERE restaurant_id = restaurants.id) AS dishes
+  SELECT restaurants.id, users.name, restaurants.lat, restaurants.lng, restaurants.menu
   FROM restaurants JOIN users ON users.id = restaurants.id`;
 
-function toRestaurant({ id, name, lat, lng, dishes }: RestaurantRow): Restaurant {
-  const menu = (dishes ?? []).map((dish) => ({ name: dish.name, price: dish.price_paise / PAISE_PER_RUPEE }));
-  return { id, name, location: { lat, lng }, menu };
+function toRestaurant({ id, name, lat, lng, menu }: RestaurantRow): Restaurant {
+  const dishes = menu.map((dish) => ({ name: dish.name, price: dish.price_paise / PAISE_PER_RUPEE }));
+  return { id, name, location: { lat, lng }, menu: dishes };
 }
 
 // Restaurants who signed up and have a menu. Nobody can save a menu before an admin has approved them.
 export async function listRestaurants(pool: Pool): Promise<Restaurant[]> {
   const { rows } = await pool.query<RestaurantRow>(
     `${SELECT_RESTAURANTS}
-     WHERE users.signed_up AND EXISTS (SELECT FROM dishes WHERE restaurant_id = restaurants.id)
+     WHERE users.signed_up AND restaurants.menu <> '[]'
      ORDER BY users.created_at DESC LIMIT $1`,
     [MAX_LISTED_RESTAURANTS],
   );
@@ -57,17 +56,10 @@ export async function readRestaurant(pool: Pool, id: string): Promise<Restaurant
   return toRestaurant(rows[0]);
 }
 
-// Replaces the whole menu. Call it in a transaction, so nobody ever sees half a menu.
-export async function saveMenu(client: PoolClient, restaurantId: string, menu: Menu): Promise<void> {
-  // If the same menu is saved twice at once, the second waits here. This lock does not hold up new orders.
-  await client.query('SELECT FROM restaurants WHERE id = $1 FOR NO KEY UPDATE', [restaurantId]);
-  await client.query('DELETE FROM dishes WHERE restaurant_id = $1', [restaurantId]);
-  await client.query(
-    `INSERT INTO dishes (restaurant_id, line_number, name, price_paise)
-     SELECT $1, line_number, name, price_paise
-     FROM unnest($2::text[], $3::integer[]) WITH ORDINALITY AS dish (name, price_paise, line_number)`,
-    [restaurantId, menu.map(({ name }) => name), menu.map(({ price }) => toPaise(price))],
-  );
+// Replaces the whole menu.
+export async function saveMenu(database: Pool | PoolClient, restaurantId: string, menu: Menu): Promise<void> {
+  const dishes = menu.map(({ name, price }) => ({ name, price_paise: toPaise(price) }));
+  await database.query('UPDATE restaurants SET menu = $2 WHERE id = $1', [restaurantId, JSON.stringify(dishes)]);
 }
 
 // The customer's app sends the prices, so without this check anyone could choose their own.
@@ -75,11 +67,10 @@ export async function saveMenu(client: PoolClient, restaurantId: string, menu: M
 export async function assertOnMenu(client: PoolClient, restaurantId: string, names: string[], pricesInPaise: number[]): Promise<void> {
   const { rows } = await client.query<{ name: string }>(
     `SELECT item.name
-     FROM users CROSS JOIN unnest($2::text[], $3::integer[]) AS item (name, price_paise)
-     WHERE users.id = $1 AND users.signed_up AND NOT EXISTS (
-       SELECT FROM dishes
-       WHERE restaurant_id = $1 AND dishes.name = item.name AND dishes.price_paise = item.price_paise
-     )
+     FROM users JOIN restaurants USING (id)
+     CROSS JOIN unnest($2::text[], $3::integer[]) AS item (name, price_paise)
+     WHERE users.id = $1 AND users.signed_up
+       AND NOT menu @> jsonb_build_array(jsonb_build_object('name', item.name, 'price_paise', item.price_paise))
      LIMIT 1`,
     [restaurantId, names, pricesInPaise],
   );

@@ -192,7 +192,7 @@ One run against the live app on 25 December 2026, with 100 riders and 300 orders
 ## Known limits
 
 - Test restaurants have no menu, so the prices of their orders come from the request. At restaurants who signed up, name and price must match the menu.
-- If no rider takes an order of a restaurant who signed up within 2 hours, the search ends. Only an admin can then cancel the order.
+- If no rider takes an order of a restaurant who signed up within 2 hours after the food is ready, the search ends. Only an admin can then cancel the order.
 - Signing up says if an email already has an account. Without that, people would wait for an email that never comes.
 - Names of restaurants are public. An admin can approve accounts, but not block them later.
 - Refunds are calculated and shown as `refund_due`, but no money is sent.

@@ -7,6 +7,7 @@ import { limitPerAddress } from '../shared/rate-limit.ts';
 import {
   approveAccount,
   createAccount,
+  emailSchema,
   listWaitingAccounts,
   needsApproval,
   newPasswordSchema,
@@ -80,7 +81,7 @@ export const accountRoutes: FastifyPluginCallbackZod<Options> = (app, { pool, re
         summary: 'Ask for an email with a link to choose a new password',
         description: 'The answer is the same whether or not the account exists, so it does not reveal who has one.',
         tags: ['Accounts'],
-        body: z.object({ email: z.email().toLowerCase() }),
+        body: z.object({ email: emailSchema }),
         response: {
           202: z.object({ accepted: z.literal(true) }),
           400: errorResponseSchema,

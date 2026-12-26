@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import type { Config } from '../config.ts';
 import { sendEmail, type EmailService } from '../shared/email.ts';
 import { AppError } from '../shared/errors.ts';
+import { DEMO_EMAIL_ENDING } from './demo-accounts.ts';
 
 const TOKEN_BYTES = 32;
 // So nobody can fill a stranger's inbox.
@@ -37,6 +38,7 @@ export function createLinkSender(
   const { EMAIL_API_KEY: apiKey, EMAIL_SENDER: sender, WEB_URL: webUrl } = config;
   if (!apiKey || !sender || !webUrl) return null;
   return (account, purpose) => {
+    if (account.email.endsWith(DEMO_EMAIL_ENDING)) return;
     sendLink(pool, { apiKey, sender }, webUrl, account, purpose).catch((error: Error) => {
       log.error(`An email was not sent: ${error.message}`);
     });
@@ -58,7 +60,13 @@ async function sendLink(pool: Pool, service: EmailService, webUrl: string, accou
   // Browsers never send the part after # to a server, so the link does not end up in anybody's log.
   const link = new URL(`#/${purpose}/${token}`, webUrl);
   const text = `${request}\n\n${link}\n\nIt works once, for ${hours} hour${hours === 1 ? '' : 's'}. If it was not you, ignore this email.`;
-  await sendEmail(service, { recipient: account.email, subject, text });
+  try {
+    await sendEmail(service, { recipient: account.email, subject, text });
+  } catch (error) {
+    // Without this, the person would have to wait before they can ask again, for a link they never got.
+    await pool.query('DELETE FROM email_links WHERE token_hash = $1', [hashToken(token)]);
+    throw error;
+  }
 }
 
 // Uses up the link and does what it is for. Either link proves that the address belongs to this person.

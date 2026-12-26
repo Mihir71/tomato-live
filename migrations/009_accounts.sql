@@ -8,7 +8,7 @@ ALTER TABLE users
   ADD COLUMN signed_up          boolean NOT NULL DEFAULT false,
   -- The public name of a restaurant or a rider who signed up.
   ADD COLUMN name               text,
-  -- Nobody can log in while one of these is true.
+  -- Nobody can log in while one of these is true. The first counts only on a server that can send emails.
   ADD COLUMN waits_for_email    boolean NOT NULL DEFAULT false,
   ADD COLUMN waits_for_approval boolean NOT NULL DEFAULT false;
 
@@ -25,18 +25,11 @@ CREATE TABLE email_links (
   PRIMARY KEY (user_id, purpose)
 );
 
--- The menu of a restaurant who signed up. Money is in whole paise, as in orders.
-CREATE TABLE dishes (
-  restaurant_id uuid    NOT NULL REFERENCES restaurants (id),
-  line_number   integer NOT NULL,
-  name          text    NOT NULL,
-  price_paise   integer NOT NULL CHECK (price_paise > 0),
-  PRIMARY KEY (restaurant_id, line_number),
-  UNIQUE (restaurant_id, name)
-);
+-- A list of {"name", "price_paise"}. A menu is always read and replaced as a whole. Test restaurants have none.
+ALTER TABLE restaurants ADD COLUMN menu jsonb NOT NULL DEFAULT '[]';
 
--- Orders that need a rider. For restaurants who signed up, the search ends two hours after the order was placed.
--- Often no such rider is online, and forgotten orders would pile up and slow down everyone else's.
+-- Orders that need a rider. For restaurants who signed up, the search ends two hours after the food was ready.
+-- Often no such rider is online, and the worker would look for one again and again, forever.
 -- An order with an open offer stays until that offer has ended, because the offer still takes a rider's place.
 CREATE VIEW orders_to_dispatch AS
 SELECT orders.id, orders.restaurant_id, orders.drop_lat, orders.drop_lng, orders.created_at, users.signed_up
@@ -44,6 +37,10 @@ FROM orders JOIN users ON users.id = orders.restaurant_id
 WHERE orders.status = 'READY' AND orders.rider_id IS NULL
   AND (
     NOT users.signed_up
-    OR orders.created_at > now() - interval '2 hours'
+    OR EXISTS (
+      SELECT FROM order_events
+      WHERE order_events.order_id = orders.id AND order_events.status = 'READY'
+        AND order_events.created_at > now() - interval '2 hours'
+    )
     OR EXISTS (SELECT FROM offers WHERE offers.order_id = orders.id AND offers.status = 'PENDING')
   );

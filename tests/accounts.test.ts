@@ -279,11 +279,27 @@ test('signing up works while the email service is down, and the log holds nothin
   await expect.poll(() => logLines.join()).toContain('An email was not sent: The email service answered with status 500');
   await post('/api/auth/forgot-password', { email: EMAIL });
   await post('/api/auth/reset-password', { token: 'a-token-somebody-guessed', password: PASSWORD });
-  const { rows } = await pool.query('SELECT password_hash, token_hash FROM users JOIN email_links ON user_id = id');
+  const { rows } = await pool.query('SELECT password_hash FROM users');
   const everythingLogged = logLines.join();
-  for (const secret of [PASSWORD, EMAIL, EMAIL_API_KEY, 'a-token-somebody-guessed', rows[0].password_hash, rows[0].token_hash]) {
+  for (const secret of [PASSWORD, EMAIL, EMAIL_API_KEY, 'a-token-somebody-guessed', rows[0].password_hash, '#/']) {
     expect(everythingLogged).not.toContain(secret);
   }
+});
+
+test('after an email that could not be sent, the next login sends a new link at once', async () => {
+  const workingService = globalThis.fetch;
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 500 }));
+  await signUp(CUSTOMER);
+  await expect.poll(async () => logLines.join().includes('was not sent')).toBe(true);
+  vi.stubGlobal('fetch', workingService);
+  await logIn(EMAIL);
+  expect((await post('/api/auth/confirm-email', { token: (await readLink()).token })).statusCode).toBe(200);
+});
+
+test('test accounts get no emails, because nobody can receive them', async () => {
+  await saveDemoAccounts(pool, PASSWORD);
+  expect((await post('/api/auth/forgot-password', { email: 'admin@tomato.test' })).statusCode).toBe(202);
+  expect((await pool.query('SELECT FROM email_links')).rowCount).toBe(0);
 });
 
 test('the database holds only a hash of the link', async () => {

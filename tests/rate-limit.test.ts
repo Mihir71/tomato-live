@@ -71,7 +71,7 @@ test.each<[string, InjectOptions, Role | undefined, number]>([
   ['the list of restaurants', { method: 'GET', url: '/api/restaurants' }, undefined, 60],
   ['one restaurant', { method: 'GET', url: `/api/restaurants/${randomUUID()}` }, undefined, 60],
   ['menus', { method: 'PUT', url: `/api/restaurants/${randomUUID()}/menu`, payload: {} }, 'restaurant', 20],
-  ['lists of own orders', { method: 'GET', url: '/api/orders' }, 'rider', 60],
+  ['lists of own orders', { method: 'GET', url: '/api/orders' }, 'rider', 300],
   ['accounts waiting for approval', { method: 'GET', url: '/api/admin/accounts' }, 'admin', 60],
   ['approvals', { method: 'POST', url: `/api/admin/accounts/${randomUUID()}/approve` }, 'admin', 60],
 ])('%s are limited', async (_name, request, role, limit) => {

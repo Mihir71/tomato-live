@@ -14,14 +14,15 @@ import {
   newOrderSchema,
   nextStatusSchema,
   orderSchema,
+  ownOrderSchema,
   readOrder,
   readOwnOrder,
 } from './orders.ts';
 
 // High, because the contest's simulator may place its 150 orders per minute as one customer.
 const NEW_ORDERS_PER_MINUTE = 300;
-// The web page asks every few seconds.
-const ORDER_LISTS_PER_MINUTE = 60;
+// Each open page asks 15 times, and many visitors share the test accounts.
+const ORDER_LISTS_PER_MINUTE = 300;
 
 export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; dispatcher: Dispatcher; tracker: Tracker }> = (
   app,
@@ -63,12 +64,12 @@ export const orderRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Redis; d
     {
       onRequest: [requireRole('customer', 'restaurant', 'rider'), limitPerUser(redis, ORDER_LISTS_PER_MINUTE)],
       schema: {
-        summary: 'List your own orders, the newest first',
-        description: 'Customers and restaurants see their latest orders. Riders see the orders they are delivering now.',
+        summary: 'List your own orders, open ones first, then the newest',
+        description: 'At most 50. Restaurants see only paid orders. Riders see the orders they are delivering now.',
         tags: ['Orders'],
         security: NEEDS_TOKEN,
         response: {
-          200: z.object({ orders: z.array(orderSchema) }),
+          200: z.object({ orders: z.array(ownOrderSchema) }),
           401: errorResponseSchema,
           403: errorResponseSchema,
           429: errorResponseSchema,

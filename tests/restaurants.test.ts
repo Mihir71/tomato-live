@@ -60,6 +60,8 @@ const placeOrder = (items: object[], restaurant = kitchen, key: string = randomU
     headers: { ...as(customer), 'idempotency-key': key },
     payload: { restaurant_id: restaurant.id, items, drop: PLACE },
   });
+const pay = (orderId: string) =>
+  pool.query('INSERT INTO payments (event_id, order_id, amount_paise) VALUES ($1::uuid::text, $1, 100)', [orderId]);
 const listOrders = async (user: Actor) => (await app.inject({ url: '/api/orders', headers: as(user) })).json().orders;
 
 test('a restaurant saves its menu, and everyone can see it', async () => {
@@ -139,11 +141,13 @@ test('customers and restaurants see only their own orders, the newest first', as
   await saveMenu(MENU);
   const ids: string[] = [];
   for (const dish of MENU) ids.unshift((await placeOrder([{ ...dish, quantity: 1 }])).json().id);
+  expect(await listOrders(kitchen)).toEqual([]); // nothing to do before they are paid
+  for (const id of ids) await pay(id);
   const read = await app.inject({ url: `/api/orders/${ids[0]}`, headers: as(customer) });
   for (const user of [customer, kitchen]) {
     const orders = await listOrders(user);
     expect(orders.map(({ id }: { id: string }) => id)).toEqual(ids);
-    expect(orders[0]).toEqual(read.json());
+    expect(orders[0]).toEqual({ ...read.json(), restaurant: { name: 'Spice Route', location: PLACE } });
   }
   for (const stranger of [await signUp('customer'), await signUp('restaurant'), await signUp('rider')]) {
     expect(await listOrders(stranger)).toEqual([]);
@@ -151,10 +155,17 @@ test('customers and restaurants see only their own orders, the newest first', as
   expect((await app.inject('/api/orders')).statusCode).toBe(401);
 });
 
-test('a list holds at most 50 orders', async () => {
+test('a list holds at most 50 orders, and newer finished ones never push out an open one', async () => {
   await saveMenu(MENU);
-  await Promise.all(Array.from({ length: 55 }, () => placeOrder([{ ...MENU[1], quantity: 1 }])));
-  expect(await listOrders(kitchen)).toHaveLength(50);
+  const open = (await placeOrder([{ ...MENU[0], quantity: 1 }])).json().id;
+  const newer = await Promise.all(Array.from({ length: 55 }, async () => (await placeOrder([{ ...MENU[1], quantity: 1 }])).json().id));
+  for (const id of [open, ...newer]) await pay(id);
+  await pool.query("UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)", [newer]);
+  for (const user of [kitchen, customer]) {
+    const orders = await listOrders(user);
+    expect(orders).toHaveLength(50);
+    expect(orders[0].id).toBe(open);
+  }
 });
 
 test('a rider sees the orders they are delivering now, and no longer after the delivery', async () => {

@@ -55,7 +55,6 @@ erDiagram
   users ||--o| restaurants : "is a"
   users ||--o{ orders : places
   restaurants ||--o{ orders : prepares
-  restaurants ||--o{ dishes : "has on the menu"
   users ||--o{ email_links : "confirms with"
   riders |o--o{ orders : delivers
   orders ||--|{ order_items : contains
@@ -69,9 +68,8 @@ erDiagram
 |---|---|
 | `users` | The role is customer, restaurant, rider or admin. `signed_up` is true for people who created their own account |
 | `email_links` | At most one open link of each kind for each user, and only as a hash |
-| `dishes` | The menu of a restaurant |
 | `riders` | `load` can never be below 0 or above `capacity` |
-| `restaurants` | A position on the map |
+| `restaurants` | A position on the map, and the menu of restaurants who signed up |
 | `orders` | One order for each customer and idempotency key |
 | `order_items` | Name, price and quantity as ordered |
 | `order_events` | One row for every status an order has had: who and when |
@@ -122,7 +120,7 @@ flowchart LR
 
 The live server is open for automatic tests, and people can sign up on it at the same time. They must not disturb each other. So orders of restaurants who signed up go only to riders who signed up, and orders of test restaurants only to test riders. Dispatch, surges and the search for waiting orders all count only their own world. One view in the database, `orders_to_dispatch`, says which orders need a rider and which world they belong to.
 
-There is one difference between the two. Someone who tries the page often leaves an order behind, and the worker would look for a rider forever. So for restaurants who signed up, the search ends 2 hours after the order was placed. An offer that is still open then runs out normally.
+There is one difference between the two. Someone who tries the page often leaves an order behind, and the worker would look for a rider forever. So for restaurants who signed up, the search ends 2 hours after the food was ready. An offer that is still open then runs out normally.
 
 ### Menus
 
@@ -262,7 +260,8 @@ We send no names, ids, tokens or positions to the AI. The question itself is sen
 | Limit per minute | |
 |---|---|
 | Logins from one internet address, and the same for sign-ups, forgotten passwords and used links | 10 each |
-| Lists of restaurants from one internet address, and lists of orders of one person | 60 each |
+| Lists of restaurants from one internet address | 60 |
+| Lists of orders of one person. Visitors share the test accounts | 300 |
 | Menu changes of one restaurant | 20 |
 | Calls to create test users from one internet address | 30 |
 | New orders of one customer | 300 |
@@ -282,7 +281,7 @@ The AI limit is this low because Google's free plan refused us after 8 questions
 | The application crashes during dispatch | The order comes up again after 10 seconds |
 | A rider accepts an order and disappears | The order stays with this rider. Its arrival time is marked `stale`, and can disappear once the rider is offline. The order appears in the list of late orders when its step is over the limit. An admin can cancel it until pickup |
 | The AI is slow, down or wrong | The customer gets the same facts without AI |
-| The email service is down | The account exists. Logging in sends a new link, at the earliest 5 minutes after the first |
+| The email service is down | The account exists. The next login sends a new link |
 | A new version goes live | The old one finishes its running requests, and live streams end. The customer's app has to connect again |
 
 ## Deployment

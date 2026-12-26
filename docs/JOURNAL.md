@@ -431,9 +431,11 @@ No order had two riders and no rider was above capacity. The first run counted 3
 
 **The biggest danger was our own live server.** Automatic tests create riders and restaurants on it. A stranger who signs up as a rider next to a test restaurant would have received its orders, and might never answer. So people who signed up and test users now live in two separate worlds.
 
-**How we kept the change small.** All new checks are at the login. Whoever has not confirmed or is not approved gets no token, so the routes for orders, offers and tracking did not change.
+**How we kept the change small.** All new checks are at the login. Whoever has not confirmed or is not approved gets no token, so the rules for orders, offers and tracking did not change. Only a new order now also compares its prices with the menu.
 
 **What we learned**
 - Forgotten orders must not cost anything. We wanted the search for a rider to end after 2 hours, but at first that forgot a rider who still had an open offer: the place would have stayed taken forever.
 - The limit for new orders and the limit for the new list of orders shared one counter, because the counter knew only the address and not the method. Reading the list would have used up new orders. A test found it.
+- A list with a limit needs the right sequence. A kitchen saw its newest 50 orders, so 50 newer ones could hide a dish that was still cooking. Now open orders come first, and a kitchen sees only paid ones.
+- The 2 hours first counted from placing the order. A slow kitchen could then finish a dish that was never offered to anybody. Now they count from the moment the food is ready.
 - The database change follows the lesson from last time: it takes its locks in the same sequence as the running app, and a test proves it.

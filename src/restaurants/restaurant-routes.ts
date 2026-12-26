@@ -4,7 +4,6 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { assertOwnId, NEEDS_TOKEN, requireRole } from '../auth/auth.ts';
 import { errorResponseSchema } from '../shared/errors.ts';
-import { inTransaction } from '../shared/postgres.ts';
 import { limitPerAddress, limitPerUser } from '../shared/rate-limit.ts';
 import { listRestaurants, menuSchema, readRestaurant, restaurantSchema, saveMenu } from './restaurants.ts';
 
@@ -64,7 +63,7 @@ export const restaurantRoutes: FastifyPluginCallbackZod<{ pool: Pool; redis: Red
     },
     async (request) => {
       assertOwnId(request.user, request.params.id);
-      await inTransaction(pool, (client) => saveMenu(client, request.user.id, request.body.menu));
+      await saveMenu(pool, request.user.id, request.body.menu);
       return readRestaurant(pool, request.user.id);
     },
   );

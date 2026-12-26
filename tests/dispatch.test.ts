@@ -433,7 +433,7 @@ const signUp = (user: Actor) => pool.query('UPDATE users SET signed_up = true WH
 async function createSignedUpKitchen(): Promise<Actor> {
   const [kitchen] = (await createActors({ restaurants: 1 })).restaurants as [Actor];
   await signUp(kitchen);
-  await pool.query("INSERT INTO dishes VALUES ($1, 1, 'Dosa', 8000)", [kitchen.id]);
+  await pool.query(`UPDATE restaurants SET menu = '[{"name":"Dosa","price_paise":8000}]' WHERE id = $1`, [kitchen.id]);
   return kitchen;
 }
 
@@ -473,20 +473,25 @@ test('riders and waiting orders of people who signed up do not change what count
   await expectOffered(second, nearest);
 });
 
-const placeHoursAgo = (orderId: string, hours: number) =>
-  pool.query('UPDATE orders SET created_at = now() - make_interval(hours => $2) WHERE id = $1', [orderId, hours]);
+const setReadyHoursAgo = (orderId: string, hours: number) =>
+  pool.query("UPDATE order_events SET created_at = now() - make_interval(hours => $2) WHERE order_id = $1 AND status = 'READY'", [orderId, hours]);
 
 test('for restaurants who signed up the search ends after two hours, for test restaurants never', async () => {
   const kitchen = await createSignedUpKitchen();
   const forgotten = await createReadyOrder(RESTAURANT, kitchen);
   const [stranger, tester] = (await createRiders(2)) as [Actor, Actor];
   await signUp(stranger);
-  await placeHoursAgo(forgotten, 3);
+  await setReadyHoursAgo(forgotten, 3);
   expect(await dispatchOrder(pool, redis, forgotten)).toBeNull();
   expect(await listOffers(stranger)).toEqual([]);
 
+  // Only the time since the food was ready counts, however long the kitchen needed.
+  const slowlyCooked = await createReadyOrder(RESTAURANT, kitchen);
+  await pool.query("UPDATE orders SET created_at = now() - interval '5 hours' WHERE id = $1", [slowlyCooked]);
+  await expectOffered(slowlyCooked, stranger);
+
   const testOrder = await createReadyOrder();
-  await placeHoursAgo(testOrder, 300);
+  await setReadyHoursAgo(testOrder, 300);
   await expectOffered(testOrder, tester);
 });
 
@@ -497,7 +502,7 @@ test('when the search ends while an offer is open, the rider can still accept it
   const [accepted, ignored] = [await createReadyOrder(RESTAURANT, kitchen), await createReadyOrder(RESTAURANT, kitchen)];
   for (const orderId of [accepted, ignored]) {
     await expectOffered(orderId, rider);
-    await placeHoursAgo(orderId, 3);
+    await setReadyHoursAgo(orderId, 3);
     expect(await dispatchOrder(pool, redis, orderId)).toBeGreaterThan(29_000);
   }
   const offer = (await listOffers(rider)).find(({ order_id }) => order_id === accepted)!;
