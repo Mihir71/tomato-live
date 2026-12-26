@@ -202,15 +202,6 @@ One run against the live app on 25 December 2026, with 100 riders and 300 orders
 - A login token is valid for 7 days and cannot be cancelled earlier, not even with a new password.
 - The free AI plan is small, so all users together get 7 AI answers per minute. After that, support answers from the same data without AI.
 
-## AI usage log
-
-I used an AI coding assistant in this project, including for:
-
-- **Research:** how delivery companies assign riders
-- **Web page:** design and code
-- **Tests:** writing and running them
-- **Reviews:** looking for mistakes before going online
-
 ## More
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the parts work together, and why they were built this way
