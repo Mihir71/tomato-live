@@ -135,7 +135,7 @@ An offer takes one of the rider's places from the moment it is made. So a rider 
 
 ### Two orders on one route, and surges
 
-The nearest rider is normally asked first. There is one exception: a rider within 2 km of the restaurant who is about to pick up exactly one other order, if both orders fit on one route.
+The nearest rider is normally asked first. There is one exception: a rider within 2 km of the restaurant who is about to pick up exactly one other order, if both orders fit on one route. The other order can be accepted already, or offered to this rider and still open.
 
 They fit if delivering both is at most **1 km** longer than delivering only the farther one. The rider always collects both orders first. We compare every sequence of the two restaurants, and then of the two customers, in straight lines.
 

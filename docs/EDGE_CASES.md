@@ -114,4 +114,4 @@ A case is closed only when the last column names a passing test.
 | 108 | 8 | That rider ignores the second order | The nearest rider is next | `tests/dispatch.test.ts`: a rider who ignored the second order is not preferred again |
 | 109 | 8 | More orders wait than there are riders without an order | A detour of up to 3 km instead of 1 km | `tests/dispatch.test.ts`: with more waiting orders than riders without an order, a longer detour is accepted |
 | 110 | 8 | Many orders wait, but more than 10 km away | No surge here | `tests/dispatch.test.ts`: orders waiting outside the area are no surge |
-| 111 | 8 | The database change for shared routes runs while the old copy of the app is assigning riders | The change succeeds, and the old copy has no errors | Tried 72 times by hand, with up to 8 orders being assigned at once |
+| 111 | 8 | The database change for shared routes runs while the old copy of the app is assigning riders | The change succeeds, and the old copy has no errors | `tests/databases.test.ts`: migration 008 and a running copy of the app never wait for each other in a circle |

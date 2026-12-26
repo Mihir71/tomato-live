@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { connect, createServer, type AddressInfo, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -55,6 +55,30 @@ test('migrations are safe to repeat and to start twice at once', async () => {
     '007_offers.sql',
     '008_open_offers_by_rider.sql',
   ]);
+});
+
+test('migration 008 and a running copy of the app never wait for each other in a circle', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'migrations-'));
+  const app = await pool.connect();
+  try {
+    for (const fileName of (await readdir('migrations')).filter((name) => name < '008')) {
+      await copyFile(join('migrations', fileName), join(folder, fileName));
+    }
+    await migrate(database.url, pathToFileURL(folder + sep));
+
+    // Accepting an offer first reads offers and then changes them. The migration starts between the two.
+    await app.query('BEGIN');
+    await app.query('SELECT FROM offers');
+    const migration = migrate(database.url).then(() => 'done', (error: Error) => error.message);
+    const waitingForLock = async () => (await pool.query('SELECT FROM pg_locks WHERE NOT granted')).rowCount;
+    await expect.poll(waitingForLock).toBeGreaterThan(0);
+    await app.query("UPDATE offers SET status = 'ACCEPTED'");
+    await app.query('COMMIT');
+    expect(await migration).toBe('done');
+  } finally {
+    app.release(true);
+    await rm(folder, { recursive: true });
+  }
 });
 
 test('a broken migration leaves nothing behind', async () => {

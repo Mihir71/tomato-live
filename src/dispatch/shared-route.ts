@@ -8,6 +8,7 @@ const MAX_DETOUR_IN_SURGE_KM = 3;
 export type Trip = { restaurant: Location; drop: Location };
 
 // Riders who are about to pick up one other order that fits on the same route, the shortest detour first.
+// That other order is accepted, or it is offered to them and they can still accept it.
 // Like the search by distance, this only suggests riders: make_offer still checks for a free place.
 // closeRiderIds may get a second order. nearbyRiderIds are all riders within areaKm, where we look for a surge.
 export async function findRidersOnRoute(
@@ -18,6 +19,7 @@ export async function findRidersOnRoute(
   areaKm: number,
 ): Promise<string[]> {
   if (closeRiderIds.length === 0) return [];
+  // unnest and not ANY: with thousands of close riders, Postgres could compare every offer with the whole list.
   const { rows } = await pool.query<{
     rider_id: string;
     restaurant_lat: number;
@@ -27,11 +29,12 @@ export async function findRidersOnRoute(
   }>(
     `SELECT riders.id AS rider_id, restaurants.lat AS restaurant_lat, restaurants.lng AS restaurant_lng,
             orders.drop_lat, orders.drop_lng
-     FROM riders
+     FROM unnest($1::uuid[]) AS close_rider (id)
+     JOIN riders ON riders.id = close_rider.id
      JOIN offers ON offers.rider_id = riders.id AND offers.status IN ('PENDING', 'ACCEPTED')
      JOIN orders ON orders.id = offers.order_id AND orders.status = 'READY'
      JOIN restaurants ON restaurants.id = orders.restaurant_id
-     WHERE riders.id = ANY($1::uuid[]) AND riders.load = 1
+     WHERE riders.load = 1 AND riders.capacity > 1
        AND (offers.status = 'ACCEPTED' OR offers.expires_at > clock_timestamp())`,
     [closeRiderIds],
   );
