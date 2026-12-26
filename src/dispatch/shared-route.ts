@@ -77,12 +77,15 @@ async function isSurge(pool: Pool, centre: Location, nearbyRiderIds: string[], a
 // How much longer it is to deliver both orders in one ride than to deliver only the farther one.
 // The rider collects both orders first, and may visit the restaurants and the customers in any sequence.
 export function detourKm(first: Trip, second: Trip): number {
-  const lastRestaurantToDrops = (restaurant: Location) =>
-    Math.min(distanceKm(restaurant, first.drop), distanceKm(restaurant, second.drop));
+  const firstAlone = distanceKm(first.restaurant, first.drop);
+  const secondAlone = distanceKm(second.restaurant, second.drop);
+  const shortestRideToADrop = Math.min(
+    firstAlone,
+    secondAlone,
+    distanceKm(first.restaurant, second.drop),
+    distanceKm(second.restaurant, first.drop),
+  );
   const together =
-    distanceKm(first.restaurant, second.restaurant) +
-    Math.min(lastRestaurantToDrops(first.restaurant), lastRestaurantToDrops(second.restaurant)) +
-    distanceKm(first.drop, second.drop);
-  const alone = Math.max(distanceKm(first.restaurant, first.drop), distanceKm(second.restaurant, second.drop));
-  return together - alone;
+    distanceKm(first.restaurant, second.restaurant) + shortestRideToADrop + distanceKm(first.drop, second.drop);
+  return together - Math.max(firstAlone, secondAlone);
 }

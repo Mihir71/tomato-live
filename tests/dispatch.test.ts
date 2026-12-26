@@ -389,6 +389,22 @@ test('a rider who ignored the second order is not preferred again', async () => 
   await expectOffered(orderId, nearest);
 });
 
+test('a rider who let the first order run out gets no preference, even before it is cleaned up', async () => {
+  const { busy, nearest, firstOrderId } = await createBusyAndNearestRider();
+  await pool.query("UPDATE orders SET rider_id = NULL WHERE id = $1", [firstOrderId]);
+  await pool.query("UPDATE offers SET status = 'PENDING', expires_at = now() - interval '1 second' WHERE order_id = $1", [firstOrderId]);
+  expect(await loadOf(busy)).toBe(1);
+  await expectOffered(await createReadyOrder(north(3)), nearest);
+});
+
+test('of two riders on the route, the one with the shorter detour is asked first', async () => {
+  const riders = await createRiders(2, 1); // room for one order, so each rider gets one
+  for (const drop of [north(-0.4), north(3)]) await dispatchOrder(pool, redis, await createReadyOrder(drop));
+  await pool.query('UPDATE riders SET capacity = 2');
+  // The nearest rider would first ride 0.4 km the other way and back. The other rides to the same place anyway.
+  await expectOffered(await createReadyOrder(north(3)), riders[1]!);
+});
+
 test('with more waiting orders than riders without an order, a longer detour is accepted', async () => {
   const { busy, nearest } = await createBusyAndNearestRider();
   // 1.1 km the other way: delivering both makes the ride 2.2 km longer.

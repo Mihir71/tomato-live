@@ -422,3 +422,5 @@ No order had two riders and no rider was above capacity. The first run counted 3
 **What we left out.** The arrival time does not count the stop at the other customer. Orders are still handled one by one, not planned together.
 
 **What we learned.** Our first speed test looked good but had tested nothing: the 600 riders it picked had no orders. A result such as "found 0" needs a second look.
+
+**A review found a serious mistake.** The database change first built a new index and then dropped an old one. While the old copy of the app was assigning riders, the two could wait for each other. Postgres then cancelled the change, and the new version could not start. Dropping the old index first takes the strongest lock at the beginning. After that, 72 of 72 upgrades under heavy traffic worked. Tests on a quiet database never show this.
