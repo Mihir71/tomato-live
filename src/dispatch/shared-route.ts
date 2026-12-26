@@ -5,13 +5,11 @@ import { distanceKm, type Location } from '../shared/location.ts';
 const MAX_DETOUR_KM = 1;
 const MAX_DETOUR_IN_SURGE_KM = 3;
 
-const KM_PER_DEGREE = 111.2;
-
 export type Trip = { restaurant: Location; drop: Location };
 
 // Riders who are about to pick up one other order that fits on the same route, the shortest detour first.
 // Like the search by distance, this only suggests riders: make_offer still checks for a free place.
-// closeRiderIds may get a second order. nearbyRiderIds and areaKm describe the area in which we look for a surge.
+// closeRiderIds may get a second order. nearbyRiderIds are all riders within areaKm, where we look for a surge.
 export async function findRidersOnRoute(
   pool: Pool,
   trip: Trip,
@@ -20,47 +18,60 @@ export async function findRidersOnRoute(
   areaKm: number,
 ): Promise<string[]> {
   if (closeRiderIds.length === 0) return [];
-  const { lat, lng } = trip.restaurant;
-  const latDegrees = areaKm / KM_PER_DEGREE;
-  const lngDegrees = latDegrees / Math.cos((lat * Math.PI) / 180); // these degrees get narrower towards the poles
-
-  // Surge: more orders are waiting here than there are riders without an order, so some riders must carry two.
   const { rows } = await pool.query<{
     rider_id: string;
     restaurant_lat: number;
     restaurant_lng: number;
     drop_lat: number;
     drop_lng: number;
-    surge: boolean;
   }>(
     `SELECT riders.id AS rider_id, restaurants.lat AS restaurant_lat, restaurants.lng AS restaurant_lng,
-            orders.drop_lat, orders.drop_lng,
-            (SELECT count(*) FROM orders AS waiting JOIN restaurants AS place ON place.id = waiting.restaurant_id
-             WHERE waiting.status = 'READY' AND waiting.rider_id IS NULL
-               AND NOT EXISTS (SELECT FROM offers WHERE order_id = waiting.id AND status = 'PENDING')
-               AND place.lat BETWEEN $3 AND $4 AND place.lng BETWEEN $5 AND $6)
-            > (SELECT count(*) FROM riders WHERE id = ANY($2::uuid[]) AND load = 0) AS surge
+            orders.drop_lat, orders.drop_lng
      FROM riders
      JOIN offers ON offers.rider_id = riders.id AND offers.status IN ('PENDING', 'ACCEPTED')
      JOIN orders ON orders.id = offers.order_id AND orders.status = 'READY'
      JOIN restaurants ON restaurants.id = orders.restaurant_id
-     WHERE riders.id = ANY($1::uuid[]) AND riders.load = 1 AND riders.capacity > 1
+     WHERE riders.id = ANY($1::uuid[]) AND riders.load = 1
        AND (offers.status = 'ACCEPTED' OR offers.expires_at > clock_timestamp())`,
-    [closeRiderIds, nearbyRiderIds, lat - latDegrees, lat + latDegrees, lng - lngDegrees, lng + lngDegrees],
+    [closeRiderIds],
   );
 
-  return rows
+  const ridersOnRoute = rows
     .map((row) => ({
       riderId: row.rider_id,
-      maxDetour: row.surge ? MAX_DETOUR_IN_SURGE_KM : MAX_DETOUR_KM,
       detour: detourKm(trip, {
         restaurant: { lat: row.restaurant_lat, lng: row.restaurant_lng },
         drop: { lat: row.drop_lat, lng: row.drop_lng },
       }),
     }))
-    .filter(({ detour, maxDetour }) => detour <= maxDetour)
-    .sort((first, second) => first.detour - second.detour)
-    .map(({ riderId }) => riderId);
+    .filter(({ detour }) => detour <= MAX_DETOUR_IN_SURGE_KM)
+    .sort((first, second) => first.detour - second.detour);
+
+  const needsSurge = ridersOnRoute.some(({ detour }) => detour > MAX_DETOUR_KM);
+  const surge = needsSurge && (await isSurge(pool, trip.restaurant, nearbyRiderIds, areaKm));
+  const maxDetour = surge ? MAX_DETOUR_IN_SURGE_KM : MAX_DETOUR_KM;
+  return ridersOnRoute.filter(({ detour }) => detour <= maxDetour).map(({ riderId }) => riderId);
+}
+
+// Surge: more orders are waiting in this area than there are riders without an order, so some riders must carry two.
+async function isSurge(pool: Pool, centre: Location, nearbyRiderIds: string[], areaKm: number): Promise<boolean> {
+  const [waitingOrders, ridersWithoutOrder] = await Promise.all([
+    pool.query<Location & { order_count: number }>(
+      `SELECT restaurants.lat, restaurants.lng, count(*)::int AS order_count
+       FROM orders JOIN restaurants ON restaurants.id = orders.restaurant_id
+       WHERE orders.status = 'READY' AND orders.rider_id IS NULL
+         AND NOT EXISTS (SELECT FROM offers WHERE order_id = orders.id AND status = 'PENDING')
+       GROUP BY restaurants.id`,
+    ),
+    pool.query<{ rider_count: number }>(
+      'SELECT count(*)::int AS rider_count FROM riders WHERE id = ANY($1::uuid[]) AND load = 0',
+      [nearbyRiderIds],
+    ),
+  ]);
+  const waitingCount = waitingOrders.rows
+    .filter((restaurant) => distanceKm(centre, restaurant) <= areaKm)
+    .reduce((sum, { order_count }) => sum + order_count, 0);
+  return waitingCount > ridersWithoutOrder.rows[0]!.rider_count;
 }
 
 // How much longer it is to deliver both orders in one ride than to deliver only the farther one.

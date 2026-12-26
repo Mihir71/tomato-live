@@ -113,3 +113,4 @@ A case is closed only when the last column names a passing test.
 | 107 | 8 | That rider has left with the food, is over 2 km away, or has two orders | The nearest rider | `tests/dispatch.test.ts`: a rider who has left with the food, is too far away or has two orders gets no preference |
 | 108 | 8 | That rider ignores the second order | The nearest rider is next | `tests/dispatch.test.ts`: a rider who ignored the second order is not preferred again |
 | 109 | 8 | More orders wait than there are riders without an order | A detour of up to 3 km instead of 1 km | `tests/dispatch.test.ts`: with more waiting orders than riders without an order, a longer detour is accepted |
+| 110 | 8 | Many orders wait, but more than 10 km away | No surge here | `tests/dispatch.test.ts`: orders waiting outside the area are no surge |

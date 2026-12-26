@@ -40,7 +40,8 @@ export async function dispatchOrder(pool: Pool, redis: Redis, orderId: string): 
 
   const trip = { restaurant, drop: { lat: order.drop_lat, lng: order.drop_lng } };
   const ridersOnRoute = await findRidersOnRoute(pool, trip, closeRiderIds, nearbyRiderIds, SEARCH_RADIUS_KM);
-  const offered = await makeOffer(pool, orderId, [...new Set([...ridersOnRoute, ...nearbyRiderIds])]);
+  // A rider may be in this list twice. Only the first time matters.
+  const offered = await makeOffer(pool, orderId, [...ridersOnRoute, ...nearbyRiderIds]);
   return offered ? SECONDS_TO_ACCEPT * 1000 : RETRY_MS;
 }
 

@@ -401,6 +401,16 @@ test('with more waiting orders than riders without an order, a longer detour is 
   await expectOffered(second, nearest);
 });
 
+test('orders waiting outside the area are no surge', async () => {
+  const { nearest } = await createBusyAndNearestRider();
+  // 9.8 km north and 9.8 km east, so 13.8 km away.
+  const near = { lat: RESTAURANT.lat + 0.088, lng: RESTAURANT.lng + 0.09 };
+  const [farAway] = (await createActors({ restaurants: 1, near })).restaurants as [Actor];
+  const waiting = await createReadyOrder();
+  await pool.query('UPDATE orders SET restaurant_id = $2 WHERE id = $1', [waiting, farAway.id]);
+  await expectOffered(await createReadyOrder(north(-1)), nearest);
+});
+
 // From here on, the real queue and its worker do the work.
 async function withDispatcher(work: () => Promise<void>, refillEveryMs?: number, dispatcherPool = pool): Promise<void> {
   dispatcher = startDispatcher(dispatcherPool, redis, app.log, refillEveryMs);

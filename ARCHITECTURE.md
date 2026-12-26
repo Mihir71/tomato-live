@@ -137,9 +137,9 @@ An offer takes one of the rider's places from the moment it is made. So a rider 
 
 The nearest rider is normally asked first. There is one exception: a rider within 2 km of the restaurant who is about to pick up exactly one other order, if both orders fit on one route.
 
-They fit if delivering both is at most **1 km** longer than delivering only the farther one. We compare every sequence of the two restaurants and the two customers, in straight lines.
+They fit if delivering both is at most **1 km** longer than delivering only the farther one. The rider always collects both orders first. We compare every sequence of the two restaurants, and then of the two customers, in straight lines.
 
-**In a surge the limit is 3 km.** A surge means that around this restaurant, more orders are waiting than there are riders without an order. Then some riders must carry two orders anyway, so it is better to pair orders that go roughly the same way.
+**In a surge the limit is 3 km.** A surge means that within 10 km of this restaurant, more orders are waiting than there are riders without an order. Then some riders must carry two orders anyway, so it is better to pair orders that go roughly the same way.
 
 This only changes who is asked first. `make_offer` still takes the locks and checks for a free place, so the rules above stay the same, even if the rider picks up the food at this very moment. A rider who ignored the order goes to the back, like everyone else.
 
